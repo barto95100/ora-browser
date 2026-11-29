@@ -59,6 +59,11 @@ final class ExtensionComplements {
     /// Whether the user allowed its user scripts, by id ("Allow User
     /// Scripts", Settings › Extensions): off, as in Chrome.
     var userScriptsAllowed: (String) -> Bool = { _ in false }
+    /// The complement failed in one of the extension's contexts, which ran
+    /// its own code anyway (for the tests).
+    var complementDidFail: (_ extensionID: String, _ message: String) -> Void = { _, _ in }
+    /// Logged a few times per extension, not at each start of its worker.
+    private var failuresLogged: [String: Int] = [:]
     /// The extensions' user scripts changed, or what they may use: the
     /// pages get them again (`ExtensionUserScriptInjector`).
     var userScriptsDidChange: () -> Void = {}
@@ -121,6 +126,7 @@ final class ExtensionComplements {
               let method = message["method"] as? String
         else { throw Failure.invalid("Invalid call.") } // not shown
         let details = message["details"] as? [String: Any] ?? [:]
+        if api == "complement" { return complementFailed(method, details, context) }
         if api == "permissions" { return try await permissions(method, details, context: context) }
         if api == "events", method == "next" {
             // Only for an extension that may have events: else it stops
@@ -165,6 +171,23 @@ final class ExtensionComplements {
         default:
             throw Failure.unknownCall(api)
         }
+    }
+
+    private func complementFailed(
+        _ method: String,
+        _ details: [String: Any],
+        _ context: WKWebExtensionContext
+    ) -> Any? {
+        guard method == "failed" else { return nil }
+        let message = String((details["message"] as? String ?? "").prefix(300))
+        let id = context.uniqueIdentifier
+        complementDidFail(id, message)
+        let count = failuresLogged[id, default: 0]
+        guard count < 5 else { return nil }
+        failuresLogged[id] = count + 1
+        let name = context.webExtension.displayName ?? id
+        logger.error("\(name, privacy: .public): complement failed, its own code runs: \(message, privacy: .public)")
+        return nil
     }
 
     /// `permissions.contains`, `request`, `remove` for the added APIs only.

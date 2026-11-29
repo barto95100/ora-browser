@@ -45,8 +45,9 @@ enum ExtensionComplementPackage {
         let added: Added
     }
 
-    /// The new manifest and files, if the extension needs them.
-    static func changes(forManifest data: Data) -> Changes? {
+    /// The new manifest and files, if the extension needs them; `file`
+    /// reads one of the package's files by its path.
+    static func changes(forManifest data: Data, file: (String) -> Data? = { _ in nil }) -> Changes? {
         guard var manifest = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               manifest["manifest_version"] as? Int == 3,
               var background = manifest["background"] as? [String: Any],
@@ -77,7 +78,11 @@ enum ExtensionComplementPackage {
         else { return nil }
         let wrapper = isModule
             ? "import \(complement);\nimport \(own);\n" // not shown
-            : "importScripts(\(complement), \(own));\n" // not shown
+            : classicWrapper(
+                complement: complement,
+                own: own,
+                warming: emptyImports(of: file(path), directory: directory, file: file)
+            )
         background["service_worker"] = wrapperPath
         manifest["background"] = background
         guard let newManifest = try? JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted]),
@@ -90,6 +95,60 @@ enum ExtensionComplementPackage {
         ], added: added)
     }
 
+    /// The complement, then the extension's own worker, which runs even if
+    /// the complement fails (Ombre is told, `ExtensionComplements`).
+    ///
+    /// WebKit runs the waiting microtasks when a worker imports a script
+    /// for the first time, which Chrome doesn't: an extension that counts
+    /// its start as over after one (Tampermonkey: `await null`) then
+    /// refuses its own listeners. Its imports that do nothing (empty files)
+    /// are imported here first: its own then run at once, as in Chrome.
+    private static func classicWrapper(complement: String, own: String, warming: [String]) -> String {
+        let warm = warming.compactMap(jsString)
+            .map { "try { importScripts(\($0)); } catch (e) {}\n" } // not shown
+            .joined()
+        return warm + """
+        try { importScripts(\(complement)); } catch (error) {
+          try {
+            (typeof browser === "object" ? browser : chrome).runtime.sendNativeMessage(\
+        "\(ExtensionComplementScript.applicationIdentifier)", { api: "complement", method: "failed",
+              details: { message: String(error && error.message || error).slice(0, 300) } }).catch(() => {});
+          } catch (e) {}
+        }
+        importScripts(\(own));
+
+        """ // not shown
+    }
+
+    /// The paths a classic worker imports (`importScripts("…")`, written as
+    /// is) whose files in the package are empty: importing them first
+    /// changes nothing.
+    static func emptyImports(of source: Data?, directory: String, file: (String) -> Data?) -> [String] {
+        guard let source, let text = String(data: source, encoding: .utf8),
+              let call = try? NSRegularExpression(pattern: #"importScripts\(\s*(["'])([^"'\\\n]{1,200})\1\s*\)"#)
+        else { return [] }
+        var paths: [String] = []
+        for match in call.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+            guard let range = Range(match.range(at: 2), in: text) else { continue }
+            let path = String(text[range])
+            // A plain path in the package: what the loader reads is this file.
+            let segments = path.split(separator: "/", omittingEmptySubsequences: false)
+                .dropFirst(path.hasPrefix("/") ? 1 : 0)
+            guard path.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "._-/".contains($0)) }),
+                  segments.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }), !paths.contains(path)
+            else { continue }
+            let inPackage = path.hasPrefix("/")
+                ? String(path.drop { $0 == "/" })
+                : (directory.isEmpty ? path : directory + "/" + path)
+            guard let content = file(inPackage), content.count < 4096,
+                  String(data: content, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
+                      .isEmpty == true
+            else { continue }
+            paths.append(path)
+        }
+        return paths
+    }
+
     private static func jsString(_ text: String) -> String? {
         (try? JSONSerialization.data(withJSONObject: text, options: [.fragmentsAllowed, .withoutEscapingSlashes]))
             .flatMap { String(bytes: $0, encoding: .utf8) }
@@ -100,7 +159,8 @@ enum ExtensionComplementPackage {
     static func add(toFolder url: URL) -> Added? {
         let manifestURL = url.appendingPathComponent("manifest.json")
         guard let data = try? Data(contentsOf: manifestURL),
-              let changes = changes(forManifest: data) else { return nil }
+              let changes = changes(forManifest: data, file: { try? Data(contentsOf: url.appendingPathComponent($0)) })
+        else { return nil }
         do {
             try FileManager.default.createDirectory(
                 at: url.appendingPathComponent(folder, isDirectory: true), withIntermediateDirectories: true
@@ -123,7 +183,9 @@ enum ExtensionComplementPackage {
               let archive = try? ZipArchive(data),
               let manifest = archive.entry(named: "manifest.json"),
               let manifestData = try? archive.contents(of: manifest),
-              let changes = changes(forManifest: manifestData)
+              let changes = changes(forManifest: manifestData, file: { path in
+                  archive.entry(named: path).flatMap { try? archive.contents(of: $0) }
+              })
         else { return nil }
         var files = changes.files
         files["manifest.json"] = changes.manifest

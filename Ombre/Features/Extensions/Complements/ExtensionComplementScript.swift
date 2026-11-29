@@ -46,8 +46,10 @@ enum ExtensionComplementScript {
     }
 
     private static func source(isWorker: Bool, transport: String) -> String {
-        #"""
-        (() => {
+        // Whatever fails here, the extension's own code runs after it:
+        // Ombre is told (`ExtensionComplements`), nothing is thrown.
+        "(() => {\n" /* not shown */ + failurePart(transport: transport) + #"""
+        try { (() => {
         const root = typeof browser === "object" ? browser : (typeof chrome === "object" ? chrome : null);
         if (!root || !root.runtime || !root.runtime.id || root.runtime.__ombreComplement) return;
         const send = \#(transport);
@@ -93,9 +95,25 @@ enum ExtensionComplementScript {
         const isWorker = \#(isWorker);
 
         """# + eventsPart + privacyPart + offscreenPart + userScriptsPart + idlePart + notificationsPart
-            + permissionsPart + #"""
-            })();
-            """#
+            + permissionsPart + endPart
+    }
+
+    private static let endPart = #"""
+    })(); } catch (error) { ombreFailed(error); }
+    })();
+    """#
+
+    private static func failurePart(transport: String) -> String {
+        #"""
+        const ombreFailed = error => {
+            try {
+                const send = \#(transport);
+                if (send) Promise.resolve(send({ api: "complement", method: "failed",
+                    details: { message: String(error && error.message || error).slice(0, 300) } })).catch(() => {});
+            } catch (e) {}
+        };
+
+        """#
     }
 
     /// Events from Ombre (`ExtensionEvents`): one call waits while something

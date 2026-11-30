@@ -21,6 +21,9 @@ final class ExtensionUserScriptMessages {
     static let disconnectedPort = "Attempting to use a disconnected port object" // not shown
     /// The function of a messaging world that receives its ports' messages.
     static let portDeliveryKey = "__ombreUserScriptPort" // not shown
+    /// Calls it; false when the world doesn't know the port.
+    private static let deliverySource =
+        #"const deliver = globalThis[key]; return typeof deliver === "function" && deliver(kind, port, value);"# // not shown
 
     /// What a message is checked against, from Ombre.
     struct Checks {
@@ -319,7 +322,7 @@ final class ExtensionUserScriptMessages {
         Task { @MainActor [weak self, weak webView] in
             do {
                 let known = try await webView?.callAsyncJavaScript(
-                    "const deliver = globalThis[key]; return typeof deliver === \"function\" && deliver(kind, port, value);",
+                    Self.deliverySource,
                     arguments: ["key": Self.portDeliveryKey, "kind": kind, "port": portID, "value": value ?? NSNull()],
                     in: frame,
                     contentWorld: world

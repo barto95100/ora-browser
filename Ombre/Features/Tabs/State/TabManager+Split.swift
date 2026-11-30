@@ -135,6 +135,16 @@ extension TabManager {
     /// PiP, pages coming back leave it. Both sides of a split are shown, so
     /// moving between them changes nothing. A closing tab stays out of it: its
     /// media is about to be stopped, which left a black Picture in Picture.
+    /// The page's own Picture in Picture call (`OmbreBrowserScripts`): only
+    /// in a web page or a local file, never an extension's or Ombre's own,
+    /// and only if its script is there (else "absent", not an error in its
+    /// console).
+    nonisolated static func pictureInPictureCall(isActive: Bool, url: URL) -> String? {
+        guard let scheme = url.scheme?.lowercased(), ["http", "https", "file"].contains(scheme) else { return nil }
+        let call = isActive ? "window.__triggerPiP(true)" : "window.__triggerPiP()"
+        return #"typeof window.__triggerPiP === "function" ? \#(call) : "absent""# // not shown
+    }
+
     func togglePiPOnSwitch(to tab: Tab?) {
         guard SettingsStore.shared.autoPiPEnabled else { return }
         let leaving = shownTabs(around: activeTab).filter { !$0.isClosing }
@@ -143,15 +153,16 @@ extension TabManager {
             // Shown again: an entry still under way is no longer waited for
             // (giving it up would act on the page shown).
             mediaController.pictureInPictureRequestEnded(for: page)
-            page.evaluateJavaScript("window.__triggerPiP(true)")
+            if let call = Self.pictureInPictureCall(isActive: true, url: page.url) { page.evaluateJavaScript(call) }
         }
         for page in leaving where !coming.contains(where: { $0.id == page.id }) {
+            guard let call = Self.pictureInPictureCall(isActive: false, url: page.url) else { continue }
             // Its page stays in the window from the request on: entering
             // Picture in Picture takes a moment, and a page that left the
             // window meanwhile stayed "entering" in WebKit, with no Picture in
             // Picture window, until the tab was closed (which then waited).
             let request = page.isPlayingMedia ? mediaController.pictureInPictureWillStart(for: page) : nil
-            page.evaluateJavaScript("window.__triggerPiP()") { [weak self, weak page] result, _ in
+            page.evaluateJavaScript(call) { [weak self, weak page] result, _ in
                 guard let request, let page, let self else { return }
                 let answer = result as? String
                 guard answer == "started" || answer == "queued" else {

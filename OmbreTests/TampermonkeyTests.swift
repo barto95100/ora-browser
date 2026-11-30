@@ -200,7 +200,9 @@ extension TabManagerTests {
         @available(macOS 15.4, *)
         private func dashboardShowsTheVersion(of context: WKWebExtensionContext) async throws {
             let url = try #require(URL(string: context.baseURL.absoluteString + "options.html#nav=dashboard"))
-            let page = try #require(WebExtensionsHub.extensionPage(for: url, spaceID: UUID()))
+            let page = try #require(WebExtensionsHub.extensionPage(
+                for: url, spaceID: UUID(), isPrivate: false, privateSession: nil
+            ))
             defer { page.teardown() }
             page.load(URLRequest(url: url))
             // Its first draw comes before it is ready: the last one counts.

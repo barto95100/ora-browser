@@ -213,7 +213,12 @@ class Tab: ObservableObject, Identifiable {
     /// made with that extension's configuration, or WebKit cancels it.
     @MainActor
     func makeBrowserPage(isPrivate: Bool, for url: URL? = nil) -> BrowserPage {
-        if let url, let page = WebExtensionsHub.extensionPage(for: url, spaceID: container.id) {
+        if let url, let page = WebExtensionsHub.extensionPage(
+            for: url,
+            spaceID: container.id,
+            isPrivate: isPrivate,
+            privateSession: tabManager?.privateSessionID
+        ) {
             return page
         }
         return Self.makeSpacePage(
@@ -282,7 +287,9 @@ class Tab: ObservableObject, Identifiable {
             for: opener.openingURL,
             from: opener.webView.url,
             configuration: webKitConfiguration,
-            spaceID: spaceID
+            spaceID: spaceID,
+            isPrivate: isPrivate,
+            privateSession: privateSession
         ) {
             return page
         }

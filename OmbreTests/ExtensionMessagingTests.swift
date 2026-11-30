@@ -331,6 +331,9 @@ extension TabManagerTests {
                     #expect(answer == "tab", "\(answer ?? "nil")")
                     #expect(popup.window?.title == "Probe")
                     #expect(Self.hasComplement(page))
+                    let windowPage = try #require(popup.tab?.page)
+                    #expect(popup.tab?.isPrivatePage == true)
+                    #expect(Self.isPrivateLikeItsWindow(windowPage, isPrivate: popup.tab?.isPrivatePage == true))
                 }
             }
         }
@@ -358,6 +361,8 @@ extension TabManagerTests {
                     let answer = try await Self.value("page", in: page)
                     #expect(answer == "tab", "\(answer ?? "nil")")
                     #expect(Self.hasComplement(page))
+                    let extensionPage = try #require(pageTab.browserPage)
+                    #expect(Self.isPrivateLikeItsWindow(extensionPage, isPrivate: pageTab.isPrivate))
                     // A website from it: in a tab of its own (WebKit loads
                     // nothing else in the extension's page).
                     _ = try? await page.evaluateJavaScript("location.href = 'https://probe.example/site'")
@@ -368,6 +373,18 @@ extension TabManagerTests {
                     #expect(pageTab.url.scheme == ExtensionBaseURL.scheme)
                 }
             }
+        }
+
+        /// In a private window (the test windows are), an extension's page is
+        /// private as the window's other pages: no Web Inspector in Ombre,
+        /// even allowed.
+        private static func isPrivateLikeItsWindow(_ page: BrowserPage, isPrivate: Bool) -> Bool {
+            let engine = BrowserEngine.shared
+            let previous = engine.allowsInspection
+            engine.allowsInspection = true
+            defer { engine.allowsInspection = previous }
+            let inspects = WebInspector.inspectsElements(in: page.webView.configuration.preferences)
+            return page.isPrivate == isPrivate && (!isPrivate || inspects == false)
         }
 
         /// Ombre's complement in a page: the extensions' configuration has
@@ -407,6 +424,7 @@ extension TabManagerTests {
                     let openedPage = try #require(opened.browserPage)
                     #expect(openedPage.isExtensionPage)
                     #expect(Self.hasComplement(openedPage.webView))
+                    #expect(Self.isPrivateLikeItsWindow(openedPage, isPrivate: opened.isPrivate))
                     #expect(try await Self.value("page", in: openedPage.webView) == "tab")
 
                     let before = Set(WebExtensionsManager.shared.loadedTabs(of: window.tabManager).map(\.id))
@@ -419,6 +437,27 @@ extension TabManagerTests {
                         .first { !before.contains($0.id) }?.browserPage)
                     #expect(!site.isExtensionPage)
                     #expect(!Self.hasComplement(site.webView))
+                }
+            }
+        }
+
+        /// A tab's extension page (restored, its options page, one it
+        /// opens): private in a private tab, not in a normal one.
+        @Test func anExtensionPageIsAsPrivateAsItsTab() async throws {
+            guard #available(macOS 15.4, *) else { return }
+            try await TabManagerTestWindow.run { window in
+                try await Self.withProbe {
+                    let tab = try await window.openSettled("tab")
+                    let context = try #require(WebExtensionsManager.shared.controller.extensionContexts.first {
+                        $0.webExtension.displayName == "Probe"
+                    })
+                    let url = context.baseURL.appendingPathComponent("page.html")
+                    for isPrivate in [true, false] {
+                        let page = tab.makeBrowserPage(isPrivate: isPrivate, for: url)
+                        defer { page.teardown() }
+                        #expect(page.isExtensionPage)
+                        #expect(Self.isPrivateLikeItsWindow(page, isPrivate: isPrivate))
+                    }
                 }
             }
         }

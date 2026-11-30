@@ -69,14 +69,20 @@ extension WebExtensionsManager {
         let popupContext = if let tab = tabManager.activeTab {
             PopupContext(tab: tab)
         } else {
+            // No tab: as private as its window.
             PopupContext(
                 spaceID: spaceID,
-                isPrivate: false,
-                privateSession: nil,
+                isPrivate: tabManager.isPrivateWindow,
+                privateSession: tabManager.isPrivateWindow ? tabManager.privateSessionID : nil,
                 downloadManager: tabManager.downloadManager
             )
         }
-        let page = Self.makeExtensionPage(configuration: configuration, spaceID: spaceID)
+        let page = Self.makeExtensionPage(
+            configuration: configuration,
+            spaceID: spaceID,
+            isPrivate: popupContext.isPrivate,
+            privateSession: popupContext.privateSession
+        )
         let screen = browserWindow.window?.screen ?? NSScreen.main
         let windowFrame = Self.extensionWindowFrame(
             requested: frame,
@@ -97,10 +103,20 @@ extension WebExtensionsManager {
     }
 
     /// A page with an extension's configuration, without Ombre's scripts:
-    /// the page is the extension's, not a website.
-    static func makeExtensionPage(configuration: WKWebViewConfiguration, spaceID: UUID) -> BrowserPage {
+    /// the page is the extension's, not a website. In a private window it is
+    /// private, as the window's other pages (no Web Inspector in Ombre).
+    static func makeExtensionPage(
+        configuration: WKWebViewConfiguration,
+        spaceID: UUID,
+        isPrivate: Bool,
+        privateSession: UUID?
+    ) -> BrowserPage {
         let page = BrowserPage(
-            profile: BrowserEngine.shared.makeProfile(identifier: spaceID, isPrivate: false),
+            profile: BrowserEngine.shared.makeProfile(
+                identifier: spaceID,
+                isPrivate: isPrivate,
+                privateSession: privateSession
+            ),
             configuration: BrowserPageConfiguration.ombreDefault(
                 userScripts: [],
                 privacySettings: SettingsStore.shared.privacySettings(for: spaceID),

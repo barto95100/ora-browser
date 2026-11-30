@@ -182,6 +182,7 @@ extension WebExtensionsManager {
         popupWindow = nil
         if let anchor = clicked ?? popupAnchor(for: context.uniqueIdentifier, in: window) {
             popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
+            PopoverScreenFit.keep(popover, relativeTo: anchor.bounds, of: anchor, edge: .minY)
             return true
         }
         guard let content = window?.contentView else { return false }
@@ -194,6 +195,7 @@ extension WebExtensionsManager {
             height: 1
         )
         popover.show(relativeTo: point, of: content, preferredEdge: .minY)
+        PopoverScreenFit.keep(popover, relativeTo: point, of: content, edge: .minY)
         return true
     }
 }

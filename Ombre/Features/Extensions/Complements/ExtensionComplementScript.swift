@@ -322,175 +322,176 @@ enum ExtensionComplementScript {
     /// `chrome.userScripts` (`ExtensionUserScripts`) and, in the service
     /// worker, `runtime.onUserScriptMessage` (`ExtensionUserScriptMessages`).
     private static let userScriptsPart = #"""
-        // Only once the user allowed it ("Allow User Scripts"): otherwise
-        // undefined, as in Chrome, for the extension to explain what to do.
-        if (declared.has("userScripts") && manifest.\#(ExtensionComplementPackage.userScriptsAllowedKey) === true) {
-            // A file's code is read here, from the package: Ombre gets the code.
-            const withCode = scripts => Promise.all((Array.isArray(scripts) ? scripts : []).map(script => {
-                if (!script || !Array.isArray(script.js)) return script;
-                return Promise.all(script.js.map(source => {
-                    if (!source || typeof source !== "object") return source;
-                    const hasFile = source.file !== undefined, hasCode = source.code !== undefined;
-                    if (hasFile === hasCode) {
-                        throw new Error(`User script with ID '${script.id}' must specify exactly one of `
-                            + "'code' or 'file'.");
-                    }
-                    if (!hasFile) return source;
-                    return fetch(root.runtime.getURL(String(source.file))).then(response => {
-                        if (!response.ok) throw new Error(`Could not load file: '${source.file}'.`);
-                        return response.text();
-                    }).then(code => ({ file: String(source.file), code: code }));
-                })).then(js => Object.assign({}, script, { js: js }));
-            }));
-            const done = () => undefined;
-            install("userScripts", {
-                ExecutionWorld: { MAIN: "MAIN", USER_SCRIPT: "USER_SCRIPT" },
-                register: (scripts, callback) => either(Promise.resolve().then(() => withCode(scripts))
-                    .then(list => call("userScripts", "register", { scripts: list })).then(done), callback),
-                update: (scripts, callback) => either(Promise.resolve().then(() => withCode(scripts))
-                    .then(list => call("userScripts", "update", { scripts: list })).then(done), callback),
-                unregister: (filter, callback) => {
-                    if (typeof filter === "function") { callback = filter; filter = undefined; }
-                    return either(call("userScripts", "unregister", { filter: filter || null }).then(done), callback);
-                },
-                getScripts: (filter, callback) => {
-                    if (typeof filter === "function") { callback = filter; filter = undefined; }
-                    return either(call("userScripts", "getScripts", { filter: filter || null }), callback);
-                },
-                configureWorld: (properties, callback) =>
-                    either(call("userScripts", "configureWorld", { properties: properties || {} })
-                        .then(done), callback),
-                resetWorldConfiguration: (worldId, callback) => {
-                    if (typeof worldId === "function") { callback = worldId; worldId = undefined; }
-                    return either(call("userScripts", "resetWorldConfiguration", { worldId: worldId || null })
-                        .then(done), callback);
-                },
-                getWorldConfigurations: callback => either(call("userScripts", "getWorldConfigurations"), callback)
+    // Only once the user allowed it ("Allow User Scripts"): otherwise
+    // undefined, as in Chrome, for the extension to explain what to do.
+    if (declared.has("userScripts") && manifest.\#(ExtensionComplementPackage.userScriptsAllowedKey) === true) {
+        // A file's code is read here, from the package: Ombre gets the code.
+        const withCode = scripts => Promise.all((Array.isArray(scripts) ? scripts : []).map(script => {
+            if (!script || !Array.isArray(script.js)) return script;
+            return Promise.all(script.js.map(source => {
+                if (!source || typeof source !== "object") return source;
+                const hasFile = source.file !== undefined, hasCode = source.code !== undefined;
+                if (hasFile === hasCode) {
+                    throw new Error(`User script with ID '${script.id}' must specify exactly one of `
+                        + "'code' or 'file'.");
+                }
+                if (!hasFile) return source;
+                return fetch(root.runtime.getURL(String(source.file))).then(response => {
+                    if (!response.ok) throw new Error(`Could not load file: '${source.file}'.`);
+                    return response.text();
+                }).then(code => ({ file: String(source.file), code: code }));
+            })).then(js => Object.assign({}, script, { js: js }));
+        }));
+        const done = () => undefined;
+        install("userScripts", {
+            ExecutionWorld: { MAIN: "MAIN", USER_SCRIPT: "USER_SCRIPT" },
+            register: (scripts, callback) => either(Promise.resolve().then(() => withCode(scripts))
+                .then(list => call("userScripts", "register", { scripts: list })).then(done), callback),
+            update: (scripts, callback) => either(Promise.resolve().then(() => withCode(scripts))
+                .then(list => call("userScripts", "update", { scripts: list })).then(done), callback),
+            unregister: (filter, callback) => {
+                if (typeof filter === "function") { callback = filter; filter = undefined; }
+                return either(call("userScripts", "unregister", { filter: filter || null }).then(done), callback);
+            },
+            getScripts: (filter, callback) => {
+                if (typeof filter === "function") { callback = filter; filter = undefined; }
+                return either(call("userScripts", "getScripts", { filter: filter || null }), callback);
+            },
+            configureWorld: (properties, callback) =>
+                either(call("userScripts", "configureWorld", { properties: properties || {} })
+                    .then(done), callback),
+            resetWorldConfiguration: (worldId, callback) => {
+                if (typeof worldId === "function") { callback = worldId; worldId = undefined; }
+                return either(call("userScripts", "resetWorldConfiguration", { worldId: worldId || null })
+                    .then(done), callback);
+            },
+            getWorldConfigurations: callback => either(call("userScripts", "getWorldConfigurations"), callback)
+        });
+        const onMessage = event(), onConnect = event();
+        const listeners = new Set();
+        // Ombre's messages to the worker: a native port to its channel,
+        // opened only once the worker listens (it may sleep otherwise:
+        // Ombre wakes it when a message comes).
+        let port = null;
+        const listen = () => {
+            if (port || !isWorker || typeof root.runtime.connectNative !== "function") return;
+            port = root.runtime.connectNative(\#(applicationIdentifierLiteral));
+            // Closed by Ombre (or the worker stops): not opened again at
+            // once, which could loop; the next listener, or a wake, does.
+            port.onDisconnect.addListener(() => {
+                port = null;
+                // The user scripts' ports went with it.
+                for (const [id, open] of Array.from(ports)) {
+                    ports.delete(id);
+                    open.onDisconnect.dispatch(open.port);
+                }
             });
-            const onMessage = event(), onConnect = event();
-            const listeners = new Set();
-            // Ombre's messages to the worker: a native port to its channel,
-            // opened only once the worker listens (it may sleep otherwise:
-            // Ombre wakes it when a message comes).
-            let port = null;
-            const listen = () => {
-                if (port || !isWorker || typeof root.runtime.connectNative !== "function") return;
-                port = root.runtime.connectNative(\#(applicationIdentifierLiteral));
-                // Closed by Ombre (or the worker stops): not opened again at
-                // once, which could loop; the next listener, or a wake, does.
-                port.onDisconnect.addListener(() => {
-                    port = null;
-                    // The user scripts' ports went with it.
-                    for (const [id, open] of Array.from(ports)) {
-                        ports.delete(id);
-                        open.onDisconnect.dispatch(open.port);
-                    }
-                });
-                port.onMessage.addListener(item => deliver(item, port));
-            };
-            const add = onMessage.addListener, remove = onMessage.removeListener;
-            onMessage.addListener = listener => { listeners.add(listener); add(listener); listen(); };
-            onMessage.removeListener = listener => { listeners.delete(listener); remove(listener); };
-            const addConnect = onConnect.addListener;
-            onConnect.addListener = listener => { addConnect(listener); listen(); };
-            // Ports opened by user scripts (`runtime.connect`), by their id.
-            const ports = new Map();
-            const portError = "Could not establish connection. Receiving end does not exist.";
-            for (const namespace of new Set([globalThis.browser, globalThis.chrome])) {
-                if (!namespace || !namespace.runtime) continue;
-                for (const [name, value] of [["onUserScriptMessage", onMessage], ["onUserScriptConnect", onConnect]]) {
-                    if (namespace.runtime[name] === undefined) keep(namespace.runtime, name, value);
-                }
+            port.onMessage.addListener(item => deliver(item, port));
+        };
+        const add = onMessage.addListener, remove = onMessage.removeListener;
+        onMessage.addListener = listener => { listeners.add(listener); add(listener); listen(); };
+        onMessage.removeListener = listener => { listeners.delete(listener); remove(listener); };
+        const addConnect = onConnect.addListener;
+        onConnect.addListener = listener => { addConnect(listener); listen(); };
+        // Ports opened by user scripts (`runtime.connect`), by their id.
+        const ports = new Map();
+        const portError = "Could not establish connection. Receiving end does not exist.";
+        for (const namespace of new Set([globalThis.browser, globalThis.chrome])) {
+            if (!namespace || !namespace.runtime) continue;
+            for (const [name, value] of [["onUserScriptMessage", onMessage], ["onUserScriptConnect", onConnect]]) {
+                if (namespace.runtime[name] === undefined) keep(namespace.runtime, name, value);
             }
-            // Its tab, as the tabs API sees it (Ombre gives its address).
-            const tabOf = url => root.tabs && typeof root.tabs.query === "function" && url
-                ? Promise.resolve(root.tabs.query({})).then(tabs =>
-                    (tabs || []).filter(tab => tab.url === url).sort((a, b) => b.active - a.active)[0])
-                    .catch(() => undefined)
-                : Promise.resolve(undefined);
-            const deliver = (item, from) => {
-                if (item && item.kind === "connect") return connected(item, from);
-                if (item && item.kind === "portMessage") {
-                    const open = ports.get(item.port);
-                    if (open) open.onMessage.dispatch(item.message, open.port);
-                    return;
-                }
-                if (item && item.kind === "portDisconnect") {
-                    const open = ports.get(item.port);
-                    if (open) { ports.delete(item.port); open.onDisconnect.dispatch(open.port); }
-                    return;
-                }
-                if (!item || item.kind !== "message") return;
-                const reply = value => from.postMessage(Object.assign({ kind: "reply", id: item.id }, value));
-                if (!listeners.size) {
-                    return reply({ error: "Could not establish connection. Receiving end does not exist." });
-                }
-                const sender = Object.assign({}, item.sender || {});
-                (sender.frameId === 0 ? tabOf(sender.url) : Promise.resolve(undefined)).then(tab => {
-                    if (tab) sender.tab = tab;
-                    let answered = false, later = false;
-                    const respond = value => { if (!answered) { answered = true; reply({ value: value }); } };
-                    for (const listener of Array.from(listeners)) {
-                        try {
-                            const result = listener(item.message, sender, respond);
-                            if (result === true) later = true;
-                            else if (result && typeof result.then === "function") {
-                                later = true;
-                                result.then(respond, error => {
-                                    if (answered) return;
-                                    answered = true;
-                                    reply({ error: String(error && error.message || error) });
-                                });
-                            }
-                        } catch (e) {}
-                    }
-                    if (!later) respond(undefined);
-                });
-            };
-            // A user script's `runtime.connect`: a port for the worker's
-            // `runtime.onUserScriptConnect` listeners, as in Chrome. Known at
-            // once: its first messages wait until the listeners have it.
-            const connected = (item, from) => {
-                const id = item.port;
-                if (!onConnect.hasListeners()) {
-                    return from.postMessage({ kind: "portDisconnect", port: id, error: portError });
-                }
-                const sender = Object.assign({}, item.sender || {});
-                const portOnMessage = event(), portOnDisconnect = event();
-                let open = true, waiting = [];
-                const port = {
-                    name: String(item.name || ""),
-                    sender: sender,
-                    onMessage: portOnMessage,
-                    onDisconnect: portOnDisconnect,
-                    postMessage: message => {
-                        if (!open || !ports.has(id)) {
-                            throw new Error("Attempting to use a disconnected port object");
+        }
+        // Its tab, as the tabs API sees it (Ombre gives its address).
+        const tabOf = url => root.tabs && typeof root.tabs.query === "function" && url
+            ? Promise.resolve(root.tabs.query({})).then(tabs =>
+                (tabs || []).filter(tab => tab.url === url).sort((a, b) => b.active - a.active)[0])
+                .catch(() => undefined)
+            : Promise.resolve(undefined);
+        const deliver = (item, from) => {
+            if (item && item.kind === "connect") return connected(item, from);
+            if (item && item.kind === "portMessage") {
+                const open = ports.get(item.port);
+                if (open) open.onMessage.dispatch(item.message, open.port);
+                return;
+            }
+            if (item && item.kind === "portDisconnect") {
+                const open = ports.get(item.port);
+                if (open) { ports.delete(item.port); open.onDisconnect.dispatch(open.port); }
+                return;
+            }
+            if (!item || item.kind !== "message") return;
+            const reply = value => from.postMessage(Object.assign({ kind: "reply", id: item.id }, value));
+            if (!listeners.size) {
+                return reply({ error: "Could not establish connection. Receiving end does not exist." });
+            }
+            const sender = Object.assign({}, item.sender || {});
+            (sender.frameId === 0 ? tabOf(sender.url) : Promise.resolve(undefined)).then(tab => {
+                if (tab) sender.tab = tab;
+                let answered = false, later = false;
+                const respond = value => { if (!answered) { answered = true; reply({ value: value }); } };
+                for (const listener of Array.from(listeners)) {
+                    try {
+                        const result = listener(item.message, sender, respond);
+                        if (result === true) later = true;
+                        else if (result && typeof result.then === "function") {
+                            later = true;
+                            result.then(respond, error => {
+                                if (answered) return;
+                                answered = true;
+                                reply({ error: String(error && error.message || error) });
+                            });
                         }
-                        from.postMessage({ kind: "portMessage", port: id, message: message === undefined ? null : message });
-                    },
-                    disconnect: () => {
-                        if (!open) return;
-                        open = false;
-                        if (ports.delete(id)) from.postMessage({ kind: "portDisconnect", port: id });
+                    } catch (e) {}
+                }
+                if (!later) respond(undefined);
+            });
+        };
+        // A user script's `runtime.connect`: a port for the worker's
+        // `runtime.onUserScriptConnect` listeners, as in Chrome. Known at
+        // once: its first messages wait until the listeners have it.
+        const connected = (item, from) => {
+            const id = item.port;
+            if (!onConnect.hasListeners()) {
+                return from.postMessage({ kind: "portDisconnect", port: id, error: portError });
+            }
+            const sender = Object.assign({}, item.sender || {});
+            const portOnMessage = event(), portOnDisconnect = event();
+            let open = true, waiting = [];
+            const port = {
+                name: String(item.name || ""),
+                sender: sender,
+                onMessage: portOnMessage,
+                onDisconnect: portOnDisconnect,
+                postMessage: message => {
+                    if (!open || !ports.has(id)) {
+                        throw new Error("Attempting to use a disconnected port object");
                     }
-                };
-                ports.set(id, { port: port,
-                    onMessage: { dispatch: (...values) => waiting ? waiting.push(values) : portOnMessage.dispatch(...values) },
-                    onDisconnect: { dispatch: value => {
-                        open = false;
-                        if (waiting) waiting = null; else portOnDisconnect.dispatch(value);
-                    } }
-                });
-                (sender.frameId === 0 ? tabOf(sender.url) : Promise.resolve(undefined)).then(tab => {
-                    if (tab) sender.tab = tab;
-                    if (!waiting) return;
-                    const early = waiting;
-                    waiting = undefined;
-                    onConnect.dispatch(port);
-                    for (const values of early) portOnMessage.dispatch(...values);
-                });
+                    from.postMessage({ kind: "portMessage", port: id, message: message === undefined ? null : message });
+                },
+                disconnect: () => {
+                    if (!open) return;
+                    open = false;
+                    if (ports.delete(id)) from.postMessage({ kind: "portDisconnect", port: id });
+                }
             };
+            ports.set(id, { port: port,
+                onMessage: { dispatch: (...values) => waiting ? waiting.push(values) : portOnMessage.dispatch(...values) },
+                onDisconnect: { dispatch: value => {
+                    open = false;
+                    if (waiting) waiting = null; else portOnDisconnect.dispatch(value);
+                } }
+            });
+            (sender.frameId === 0 ? tabOf(sender.url) : Promise.resolve(undefined)).then(tab => {
+                if (tab) sender.tab = tab;
+                if (!waiting) return;
+                const early = waiting;
+                waiting = undefined;
+                onConnect.dispatch(port);
+                for (const values of early) portOnMessage.dispatch(...values);
+            });
+        };
+    """# + userScriptTabsPart + #"""
         }
 
     """#

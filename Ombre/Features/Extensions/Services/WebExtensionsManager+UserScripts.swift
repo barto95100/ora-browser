@@ -17,6 +17,31 @@ extension WebExtensionsManager {
         complements.userScriptsDidChange = { [weak self] in self?.userScriptsChanged() }
         injector.entries = { [weak self] in self?.userScriptEntries() ?? [] }
         injector.handler = { [weak self] world in self?.complements.userScriptMessages.handler(for: world) }
+        complements.userScriptMessages.checks.page = { [weak self] context, location in
+            self?.page(at: location, for: context)
+        }
+    }
+
+    /// The page of the tab the extension means (`TabLocation`): the tab at
+    /// its index with its address, in the window at its position when two
+    /// windows have one; the windows the extension sees, in the order given
+    /// to WebKit (`openWindowsFor`).
+    func page(at location: TabLocation, for context: WKWebExtensionContext) -> TabPage? {
+        let windows = orderedAllWindows
+            .filter { !($0.isPrivate?(for: context) ?? false) || context.hasAccessToPrivateData }
+        var found: [(position: Int, page: BrowserPage)] = []
+        for (position, window) in windows.enumerated() {
+            let tabs = window.tabs?(for: context) ?? []
+            guard location.index < tabs.count else { continue }
+            let tab = tabs[location.index]
+            guard tab.url?(for: context)?.absoluteString == location.url else { continue }
+            let page = (tab as? ExtensionTab)?.tab?.browserPage ?? (tab as? ExtensionPageTab)?.page
+            if let page, !page.isExtensionPage { found.append((position, page)) }
+        }
+        let page = found.count == 1 ? found[0].page : found.first { $0.position == location.windowPosition }?.page
+        return page.map {
+            TabPage(webView: $0.webView, isPrivate: $0.isPrivate, worlds: $0.extensionUserScriptWorlds)
+        }
     }
 
     /// Scripts, an extension, or the websites it may read changed.

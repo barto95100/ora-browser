@@ -22,7 +22,7 @@ final class ExtensionUserScriptMessages {
     /// The function of a messaging world that receives its ports' messages.
     static let portDeliveryKey = "__ombreUserScriptPort" // not shown
     /// Calls it; false when the world doesn't know the port.
-    private static let deliverySource =
+    static let deliverySource =
         #"const deliver = globalThis[key]; return typeof deliver === "function" && deliver(kind, port, value);"# // not shown
 
     /// What a message is checked against, from Ombre.
@@ -34,6 +34,8 @@ final class ExtensionUserScriptMessages {
         var registered: @MainActor (String) -> ExtensionUserScripts.Registered
         /// Whether it may read the frame's page (Settings › Extensions).
         var mayRead: @MainActor (WKWebExtensionContext, URL) -> Bool = ExtensionUserScriptMessages.mayRead
+        /// The page of a tab as the extension sees it (`tabs.sendMessage`).
+        var page: @MainActor (WKWebExtensionContext, TabLocation) -> TabPage? = { _, _ in nil }
     }
 
     static func mayRead(_ context: WKWebExtensionContext, _ url: URL) -> Bool {
@@ -62,20 +64,21 @@ final class ExtensionUserScriptMessages {
     /// How long a sleeping worker has to listen again.
     var wakeTimeout: Duration = .seconds(5)
 
-    private var ports: [String: WKWebExtension.MessagePort] = [:]
+    private(set) var ports: [String: WKWebExtension.MessagePort] = [:]
     private var waiting: [String: [UUID: CheckedContinuation<WKWebExtension.MessagePort?, Never>]] = [:]
     private var pending: [String: (extensionID: String, reply: CheckedContinuation<Reply, Error>)] = [:]
     private var handlers: [String: Handler] = [:]
     /// Ports opened by user scripts (`runtime.connect`), by Ombre's id: the
     /// page, frame and world that opened each, the only ones it talks to.
-    private var userPorts: [String: UserPort] = [:]
+    var userPorts: [String: UserPort] = [:]
 
-    private struct UserPort {
+    struct UserPort {
         let extensionID: String
         let worldName: String
         let isMainFrame: Bool
         weak var webView: WKWebView?
-        let frame: WKFrameInfo
+        /// Nil: the page's main frame (a port the worker opened, `tabs.connect`).
+        let frame: WKFrameInfo?
         let world: WKContentWorld
     }
 
@@ -341,7 +344,7 @@ final class ExtensionUserScriptMessages {
     }
 
     /// Its worker's port, waking it when it sleeps.
-    private func port(for context: WKWebExtensionContext) async -> WKWebExtension.MessagePort? {
+    func port(for context: WKWebExtensionContext) async -> WKWebExtension.MessagePort? {
         let id = context.uniqueIdentifier
         if let port = ports[id], !port.isDisconnected { return port }
         Task { try? await context.loadBackgroundContent() }
@@ -383,8 +386,7 @@ final class ExtensionUserScriptMessages {
             promise.then(value => callback(value), () => callback(undefined));
             return undefined;
         }
-        function event() {
-            const listeners = new Set();
+        function event(listeners = new Set()) {
             return Object.freeze({
                 addListener: listener => { if (typeof listener === "function") listeners.add(listener); },
                 removeListener: listener => { listeners.delete(listener); },
@@ -395,13 +397,16 @@ final class ExtensionUserScriptMessages {
                 })
             });
         }
+        // What the extension sends (`tabs.sendMessage`, `tabs.connect`).
+        const messageListeners = new Set(), connectListeners = new Set();
+        const onMessage = event(messageListeners), onConnect = event(connectListeners);
         """# + portsSource + #"""
         const runtime = Object.freeze({
             id: id,
             sendMessage: sendMessage,
             connect: connect,
-            onMessage: event(),
-            onConnect: event(),
+            onMessage: onMessage,
+            onConnect: onConnect,
             get lastError() { return lastError; }
         });
         globalThis.chrome = Object.freeze({ runtime: runtime });
@@ -425,14 +430,11 @@ final class ExtensionUserScriptMessages {
             lastError = error ? { message: String(error) } : undefined;
             try { open.onDisconnect.dispatch(open.port); } finally { lastError = undefined; }
         };
-        function connect(...values) {
-            if (values.length && (typeof values[0] === "string" || values[0] === undefined)) values.shift();
-            const info = values[0] || {};
-            // Known here at once: what the worker sends first arrives. Its
-            // own messages wait until Ombre opened the port.
-            const open = { id: newID(), ready: false, closed: false, queue: [], onMessage: event(), onDisconnect: event() };
+        const makePort = (portID, name, ready, sender) => {
+            const open = { id: portID, ready: ready, closed: false, queue: [], onMessage: event(), onDisconnect: event() };
             open.port = Object.freeze({
-                name: info.name === undefined ? "" : String(info.name),
+                name: name,
+                sender: sender,
                 onMessage: open.onMessage,
                 onDisconnect: open.onDisconnect,
                 postMessage: message => {
@@ -450,6 +452,14 @@ final class ExtensionUserScriptMessages {
                 }
             });
             ports.set(open.id, open);
+            return open;
+        };
+        function connect(...values) {
+            if (values.length && (typeof values[0] === "string" || values[0] === undefined)) values.shift();
+            const info = values[0] || {};
+            // Known here at once: what the worker sends first arrives. Its
+            // own messages wait until Ombre opened the port.
+            const open = makePort(newID(), info.name === undefined ? "" : String(info.name), false, undefined);
             Promise.resolve(post({ connect: { name: open.port.name, port: open.id } })).then(unwrap).then(() => {
                 open.ready = true;
                 if (open.closed) return void post({ disconnect: { port: open.id } });
@@ -459,8 +469,42 @@ final class ExtensionUserScriptMessages {
             }).catch(error => ended(open, error && error.message));
             return open.port;
         }
+        // `tabs.sendMessage`: to `runtime.onMessage`, the first answer wins;
+        // none waiting (no `true`, no promise): answered with nothing.
+        const received = (message, sender) => new Promise(resolve => {
+            if (!messageListeners.size) return resolve({ received: false, responded: false });
+            let answered = false, later = false;
+            const respond = value => {
+                if (answered) return;
+                let copy;
+                try { copy = value === undefined ? null : JSON.parse(JSON.stringify(value)); }
+                catch (e) { answered = true; return resolve({ received: true, responded: false }); }
+                answered = true;
+                resolve({ received: true, responded: true, value: copy });
+            };
+            for (const listener of Array.from(messageListeners)) {
+                try {
+                    const result = listener(message, sender, respond);
+                    if (result === true) later = true;
+                    else if (result && typeof result.then === "function") {
+                        later = true;
+                        result.then(respond, () => {});
+                    }
+                } catch (e) { setTimeout(() => { throw e; }); }
+            }
+            if (!later && !answered) { answered = true; resolve({ received: true, responded: false }); }
+        });
         Object.defineProperty(globalThis, "\#(portDeliveryKey)", {
             value: (kind, port, value) => {
+                const sender = Object.freeze(Object.assign({}, value && value.sender));
+                if (kind === "tabMessage") return received(value && value.message, sender);
+                if (kind === "tabConnect") {
+                    // A port the extension opens (`tabs.connect`), to `runtime.onConnect`.
+                    if (!connectListeners.size || ports.has(port)) return false;
+                    const open = makePort(port, String(value && value.name || ""), true, sender);
+                    onConnect.dispatch(open.port);
+                    return true;
+                }
                 const open = ports.get(port);
                 if (!open) return false;
                 if (kind === "message") open.onMessage.dispatch(value, open.port);

@@ -100,6 +100,10 @@ final class BrowserPage: NSObject, WKScriptMessageHandler {
     var extensionUserScriptWorlds: [WKContentWorld] = []
     /// The address they were chosen for (the main frame's next document).
     var extensionUserScriptsURL: URL?
+    /// While WebKit asks it for a new page (`window.open`): the address that
+    /// page opens (an extension's page opening one of its own gets one like
+    /// it, see `Tab.makeLinkedBrowserPage`).
+    var openingURL: URL?
     /// The secret event name the app tells the page's notifications with
     /// (see `WebNotificationScript`): a page can't guess it.
     let notificationChannel = "n" + UUID().uuidString.replacingOccurrences(of: "-", with: "")

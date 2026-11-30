@@ -1,4 +1,5 @@
 import AppKit
+@preconcurrency import WebKit
 import Foundation
 
 /// What the rest of Ombre tells the extensions, on any macOS: the calls do
@@ -90,6 +91,24 @@ enum WebExtensionsHub {
     static func extensionPage(for url: URL, spaceID: UUID) -> BrowserPage? {
         guard #available(macOS 15.4, *), ExtensionBaseURL.isExtensionScheme(url.scheme),
               let configuration = WebExtensionsManager.shared.pageConfiguration(for: url)
+        else { return nil }
+        return WebExtensionsManager.makeExtensionPage(configuration: configuration, spaceID: spaceID)
+    }
+
+    /// A page an extension's page (at `openerURL`) opens (`window.open`) for
+    /// one of that extension's own URLs, with the opener's configuration
+    /// (WebKit's, to stay linked to it); nil for any other URL.
+    static func linkedExtensionPage(
+        for url: URL?,
+        from openerURL: URL?,
+        configuration: WKWebViewConfiguration,
+        spaceID: UUID
+    ) -> BrowserPage? {
+        guard #available(macOS 15.4, *), let url, let openerURL, ExtensionBaseURL.isExtensionScheme(url.scheme)
+        else { return nil }
+        let controller = WebExtensionsManager.shared.controller
+        guard let context = controller.extensionContext(for: url),
+              controller.extensionContext(for: openerURL) === context
         else { return nil }
         return WebExtensionsManager.makeExtensionPage(configuration: configuration, spaceID: spaceID)
     }

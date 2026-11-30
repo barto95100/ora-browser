@@ -267,7 +267,9 @@ class Tab: ObservableObject, Identifiable {
     }
 
     /// A page for a window `opener` opens, in the space `spaceID` (also for
-    /// a popup, which may outlive its tab).
+    /// a popup, which may outlive its tab). An extension's page opening one
+    /// of its own (`window.open`): an extension page, as its others, with
+    /// Ombre's complement and none of the websites' scripts.
     @MainActor
     static func makeLinkedBrowserPage(
         configuration webKitConfiguration: WKWebViewConfiguration,
@@ -276,6 +278,14 @@ class Tab: ObservableObject, Identifiable {
         isPrivate: Bool,
         privateSession: UUID?
     ) -> BrowserPage {
+        if let opener, opener.isExtensionPage, let page = WebExtensionsHub.linkedExtensionPage(
+            for: opener.openingURL,
+            from: opener.webView.url,
+            configuration: webKitConfiguration,
+            spaceID: spaceID
+        ) {
+            return page
+        }
         let privacySettings = SettingsStore.shared.privacySettings(for: spaceID)
         let userScripts = OmbreBrowserScripts.userScripts() + BrowserPrivacyService.privacyScripts(
             for: privacySettings,

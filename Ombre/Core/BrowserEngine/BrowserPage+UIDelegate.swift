@@ -158,6 +158,9 @@ extension BrowserPage: WKUIDelegate {
         for navigationAction: WKNavigationAction,
         windowFeatures: WKWindowFeatures
     ) -> WKWebView? {
+        // The address the new page opens, while it is made (see `openingURL`).
+        openingURL = navigationAction.request.url
+        defer { openingURL = nil }
         // A sized `window.open` is a popup (e.g. "Sign in with…"): it gets its
         // own window, linked to this page. Anything else opens in a new tab.
         if BrowserPopupWindow.isPopup(windowFeatures) {

@@ -8,13 +8,15 @@ extension TabManager {
     /// `target="_blank"` link), linked to it like in Safari: its page uses
     /// WebKit's `configuration`, so `window.opener` and `postMessage` work
     /// (sign-in, payments). Returns its web view, which WebKit then loads.
-    /// `openerURL`: the page the link is on, if not the opener tab's (a popup).
+    /// `openerURL`: the page the link is on, if not the opener tab's (a popup);
+    /// `openerPage`: its page, if not the opener tab's.
     func openLinkedTab(
         url: URL?,
         from opener: Tab,
         configuration: WKWebViewConfiguration,
         disposition: BrowserNewTabDisposition,
-        openerURL: URL? = nil
+        openerURL: URL? = nil,
+        openerPage: BrowserPage? = nil
     ) -> WKWebView? {
         // In its opener's space: the page shares that space's data.
         guard let container = opener.parentContainer else { return nil }
@@ -30,7 +32,7 @@ extension TabManager {
             historyManager: opener.historyManager ?? historyManager,
             downloadManager: opener.downloadManager ?? downloadManager
         )
-        let page = tab.makeLinkedBrowserPage(configuration: configuration, opener: opener.browserPage)
+        let page = tab.makeLinkedBrowserPage(configuration: configuration, opener: openerPage ?? opener.browserPage)
         tab.adopt(
             page,
             historyManager: opener.historyManager ?? historyManager,

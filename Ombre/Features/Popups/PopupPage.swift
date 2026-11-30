@@ -292,7 +292,7 @@ private final class PopupPageDelegate: BrowserPageDelegate {
             let window = tab.browserPage?.window
             if let webView = tabManager.openLinkedTab(
                 url: url, from: tab, configuration: configuration, disposition: disposition,
-                openerURL: popup?.shownURL
+                openerURL: popup?.shownURL, openerPage: page
             ) {
                 if disposition == .foreground { window?.makeKeyAndOrderFront(nil) }
                 return webView

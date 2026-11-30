@@ -90,7 +90,9 @@ enum ExtensionComplementPackage {
         else { return nil }
         return Changes(manifest: newManifest, files: [
             wrapperPath: Data(wrapper.utf8),
-            complementFile: Data(ExtensionComplementScript.workerSource.utf8),
+            complementFile: Data(
+                ExtensionComplementScript.workerSource(messages: ExtensionMessagesFix.workerTable(file: file)).utf8
+            ),
             addedFile: addedData
         ], added: added)
     }

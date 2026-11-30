@@ -23,7 +23,7 @@ enum ExtensionComplementScript {
 
     /// For pages: from the start of every extension page and frame.
     static var pageSource: String {
-        source(isWorker: false, transport: #"""
+        source(isWorker: false, messages: "null", transport: #"""
         (() => {
             const handler = window.webkit && window.webkit.messageHandlers
                 && window.webkit.messageHandlers.\#(handlerName);
@@ -35,7 +35,12 @@ enum ExtensionComplementScript {
     /// For a service worker (Ombre's copies only): through native messaging
     /// to Ombre's own channel, the only way out of a worker.
     static var workerSource: String {
-        source(isWorker: true, transport: #"""
+        workerSource(messages: "null")
+    }
+
+    /// `messages`: the messages WebKit gets wrong (`ExtensionMessagesFix.workerTable`).
+    static func workerSource(messages: String) -> String {
+        source(isWorker: true, messages: messages, transport: #"""
         (() => {
             const root = typeof browser === "object" ? browser : chrome;
             return root && root.runtime && root.runtime.sendNativeMessage
@@ -45,7 +50,7 @@ enum ExtensionComplementScript {
         """#)
     }
 
-    private static func source(isWorker: Bool, transport: String) -> String {
+    private static func source(isWorker: Bool, messages: String, transport: String) -> String {
         // Whatever fails here, the extension's own code runs after it:
         // Ombre is told (`ExtensionComplements`), nothing is thrown.
         "(() => {\n" /* not shown */ + failurePart(transport: transport) + #"""
@@ -94,8 +99,8 @@ enum ExtensionComplementScript {
 
         const isWorker = \#(isWorker);
 
-        """# + eventsPart + privacyPart + offscreenPart + userScriptsPart + idlePart + notificationsPart
-            + permissionsPart + endPart
+        """# + ExtensionMessagesFix.part(table: messages) + eventsPart + privacyPart + offscreenPart + userScriptsPart
+            + idlePart + notificationsPart + permissionsPart + endPart
     }
 
     private static let endPart = #"""

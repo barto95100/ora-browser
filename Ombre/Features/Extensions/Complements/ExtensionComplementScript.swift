@@ -352,12 +352,24 @@ enum ExtensionComplementScript {
                 port = root.runtime.connectNative(\#(applicationIdentifierLiteral));
                 // Closed by Ombre (or the worker stops): not opened again at
                 // once, which could loop; the next listener, or a wake, does.
-                port.onDisconnect.addListener(() => { port = null; });
+                port.onDisconnect.addListener(() => {
+                    port = null;
+                    // The user scripts' ports went with it.
+                    for (const [id, open] of Array.from(ports)) {
+                        ports.delete(id);
+                        open.onDisconnect.dispatch(open.port);
+                    }
+                });
                 port.onMessage.addListener(item => deliver(item, port));
             };
             const add = onMessage.addListener, remove = onMessage.removeListener;
             onMessage.addListener = listener => { listeners.add(listener); add(listener); listen(); };
             onMessage.removeListener = listener => { listeners.delete(listener); remove(listener); };
+            const addConnect = onConnect.addListener;
+            onConnect.addListener = listener => { addConnect(listener); listen(); };
+            // Ports opened by user scripts (`runtime.connect`), by their id.
+            const ports = new Map();
+            const portError = "Could not establish connection. Receiving end does not exist.";
             for (const namespace of new Set([globalThis.browser, globalThis.chrome])) {
                 if (!namespace || !namespace.runtime) continue;
                 for (const [name, value] of [["onUserScriptMessage", onMessage], ["onUserScriptConnect", onConnect]]) {
@@ -374,6 +386,17 @@ enum ExtensionComplementScript {
                     .catch(() => undefined)
                 : Promise.resolve(undefined);
             const deliver = (item, from) => {
+                if (item && item.kind === "connect") return connected(item, from);
+                if (item && item.kind === "portMessage") {
+                    const open = ports.get(item.port);
+                    if (open) open.onMessage.dispatch(item.message, open.port);
+                    return;
+                }
+                if (item && item.kind === "portDisconnect") {
+                    const open = ports.get(item.port);
+                    if (open) { ports.delete(item.port); open.onDisconnect.dispatch(open.port); }
+                    return;
+                }
                 if (!item || item.kind !== "message") return;
                 const reply = value => from.postMessage(Object.assign({ kind: "reply", id: item.id }, value));
                 if (!listeners.size) {
@@ -399,6 +422,50 @@ enum ExtensionComplementScript {
                         } catch (e) {}
                     }
                     if (!later) respond(undefined);
+                });
+            };
+            // A user script's `runtime.connect`: a port for the worker's
+            // `runtime.onUserScriptConnect` listeners, as in Chrome. Known at
+            // once: its first messages wait until the listeners have it.
+            const connected = (item, from) => {
+                const id = item.port;
+                if (!onConnect.hasListeners()) {
+                    return from.postMessage({ kind: "portDisconnect", port: id, error: portError });
+                }
+                const sender = Object.assign({}, item.sender || {});
+                const portOnMessage = event(), portOnDisconnect = event();
+                let open = true, waiting = [];
+                const port = {
+                    name: String(item.name || ""),
+                    sender: sender,
+                    onMessage: portOnMessage,
+                    onDisconnect: portOnDisconnect,
+                    postMessage: message => {
+                        if (!open || !ports.has(id)) {
+                            throw new Error("Attempting to use a disconnected port object");
+                        }
+                        from.postMessage({ kind: "portMessage", port: id, message: message === undefined ? null : message });
+                    },
+                    disconnect: () => {
+                        if (!open) return;
+                        open = false;
+                        if (ports.delete(id)) from.postMessage({ kind: "portDisconnect", port: id });
+                    }
+                };
+                ports.set(id, { port: port,
+                    onMessage: { dispatch: (...values) => waiting ? waiting.push(values) : portOnMessage.dispatch(...values) },
+                    onDisconnect: { dispatch: value => {
+                        open = false;
+                        if (waiting) waiting = null; else portOnDisconnect.dispatch(value);
+                    } }
+                });
+                (sender.frameId === 0 ? tabOf(sender.url) : Promise.resolve(undefined)).then(tab => {
+                    if (tab) sender.tab = tab;
+                    if (!waiting) return;
+                    const early = waiting;
+                    waiting = undefined;
+                    onConnect.dispatch(port);
+                    for (const values of early) portOnMessage.dispatch(...values);
                 });
             };
         }

@@ -583,7 +583,7 @@ private final class UserScriptProbe: NSObject, WKScriptMessageHandler {
 }
 
 @MainActor
-private final class LoadWaiter: NSObject, WKNavigationDelegate {
+final class LoadWaiter: NSObject, WKNavigationDelegate {
     private var done = false
 
     // swiftlint:disable:next implicitly_unwrapped_optional

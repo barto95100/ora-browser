@@ -12,7 +12,7 @@ extension WebExtensionsManager {
     /// configuration (WebKit cancels the navigation otherwise), nil for any
     /// other URL.
     func pageConfiguration(for url: URL) -> WKWebViewConfiguration? {
-        guard url.scheme == ExtensionBaseURL.scheme else { return nil }
+        guard ExtensionBaseURL.isExtensionScheme(url.scheme) else { return nil }
         return controller.extensionContext(for: url)?.webViewConfiguration
     }
 

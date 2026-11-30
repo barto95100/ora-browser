@@ -292,7 +292,7 @@ final class ExtensionComplements {
         components.scheme = origin.protocol
         components.host = origin.host
         components.path = "/"
-        guard origin.protocol == ExtensionBaseURL.scheme, let url = components.url,
+        guard ExtensionBaseURL.isExtensionScheme(origin.protocol), let url = components.url,
               let context = controller.extensionContext(for: url)
         else { return (nil, "Not an extension page.") } // not shown
         do {

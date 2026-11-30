@@ -88,7 +88,7 @@ enum WebExtensionsHub {
     /// configuration, see `WebExtensionsManager.pageConfiguration`); nil
     /// for any other URL, or an extension not loaded.
     static func extensionPage(for url: URL, spaceID: UUID) -> BrowserPage? {
-        guard #available(macOS 15.4, *), url.scheme == ExtensionBaseURL.scheme,
+        guard #available(macOS 15.4, *), ExtensionBaseURL.isExtensionScheme(url.scheme),
               let configuration = WebExtensionsManager.shared.pageConfiguration(for: url)
         else { return nil }
         return WebExtensionsManager.makeExtensionPage(configuration: configuration, spaceID: spaceID)

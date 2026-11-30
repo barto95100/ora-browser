@@ -330,6 +330,7 @@ extension TabManagerTests {
                     let answer = try await Self.value("page", in: page)
                     #expect(answer == "tab", "\(answer ?? "nil")")
                     #expect(popup.window?.title == "Probe")
+                    #expect(Self.hasComplement(page))
                 }
             }
         }
@@ -356,6 +357,7 @@ extension TabManagerTests {
                     let page = try #require(pageTab.browserPage?.webView)
                     let answer = try await Self.value("page", in: page)
                     #expect(answer == "tab", "\(answer ?? "nil")")
+                    #expect(Self.hasComplement(page))
                     // A website from it: in a tab of its own (WebKit loads
                     // nothing else in the extension's page).
                     _ = try? await page.evaluateJavaScript("location.href = 'https://probe.example/site'")
@@ -364,6 +366,59 @@ extension TabManagerTests {
                     }
                     #expect(window.tabManager.activeTab !== pageTab)
                     #expect(pageTab.url.scheme == ExtensionBaseURL.scheme)
+                }
+            }
+        }
+
+        /// Ombre's complement in a page: the extensions' configuration has
+        /// it, but a page Ombre makes has scripts of its own.
+        private static func hasComplement(_ webView: WKWebView) -> Bool {
+            webView.configuration.userContentController.userScripts
+                .contains { $0.source == ExtensionComplementScript.pageSource }
+        }
+
+        /// An extension's page opening one of its own (`window.open`): an
+        /// extension page like its others, with Ombre's complement, and it
+        /// works; a website it opens stays a website's page.
+        @Test func extensionPageOpensItsOwnPageWithWindowOpen() async throws {
+            guard #available(macOS 15.4, *) else { return }
+            try await TabManagerTestWindow.run { window in
+                try await Self.withProbe {
+                    let nsWindow = Self.registerInFront(window)
+                    defer { nsWindow.close() }
+                    let tab = try await window.openSettled("tab")
+                    await window.waitUntil("tab loaded") { !tab.isLoading }
+                    try? await Task.sleep(for: .milliseconds(200))
+                    let webView = try #require(tab.browserPage?.webView)
+                    _ = try await Self.probe(webView, asking: "open-tab")
+                    let pageTab = try #require(window.tabManager.activeTab)
+                    await window.waitUntil("extension page ready") { pageTab.isWebViewReady }
+                    let page = try #require(pageTab.browserPage?.webView)
+                    #expect(try await Self.value("page", in: page) == "tab")
+
+                    let known = Set(WebExtensionsManager.shared.loadedTabs(of: window.tabManager).map(\.id))
+                    _ = try? await page.evaluateJavaScript("window.open(browser.runtime.getURL('page.html')); 1")
+                    await window.waitUntil("its page opened") {
+                        WebExtensionsManager.shared.loadedTabs(of: window.tabManager)
+                            .contains { !known.contains($0.id) && $0.browserPage != nil }
+                    }
+                    let opened = try #require(WebExtensionsManager.shared.loadedTabs(of: window.tabManager)
+                        .first { !known.contains($0.id) })
+                    let openedPage = try #require(opened.browserPage)
+                    #expect(openedPage.isExtensionPage)
+                    #expect(Self.hasComplement(openedPage.webView))
+                    #expect(try await Self.value("page", in: openedPage.webView) == "tab")
+
+                    let before = Set(WebExtensionsManager.shared.loadedTabs(of: window.tabManager).map(\.id))
+                    _ = try? await page.evaluateJavaScript("window.open('https://probe.example/site'); 1")
+                    await window.waitUntil("a website opened") {
+                        WebExtensionsManager.shared.loadedTabs(of: window.tabManager)
+                            .contains { !before.contains($0.id) && $0.browserPage != nil }
+                    }
+                    let site = try #require(WebExtensionsManager.shared.loadedTabs(of: window.tabManager)
+                        .first { !before.contains($0.id) }?.browserPage)
+                    #expect(!site.isExtensionPage)
+                    #expect(!Self.hasComplement(site.webView))
                 }
             }
         }

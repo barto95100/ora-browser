@@ -88,11 +88,21 @@ enum WebExtensionsHub {
     /// A page for one of the extensions' own URLs (made with its
     /// configuration, see `WebExtensionsManager.pageConfiguration`); nil
     /// for any other URL, or an extension not loaded.
-    static func extensionPage(for url: URL, spaceID: UUID) -> BrowserPage? {
+    static func extensionPage(
+        for url: URL,
+        spaceID: UUID,
+        isPrivate: Bool,
+        privateSession: UUID?
+    ) -> BrowserPage? {
         guard #available(macOS 15.4, *), ExtensionBaseURL.isExtensionScheme(url.scheme),
               let configuration = WebExtensionsManager.shared.pageConfiguration(for: url)
         else { return nil }
-        return WebExtensionsManager.makeExtensionPage(configuration: configuration, spaceID: spaceID)
+        return WebExtensionsManager.makeExtensionPage(
+            configuration: configuration,
+            spaceID: spaceID,
+            isPrivate: isPrivate,
+            privateSession: privateSession
+        )
     }
 
     /// A page an extension's page (at `openerURL`) opens (`window.open`) for
@@ -102,7 +112,9 @@ enum WebExtensionsHub {
         for url: URL?,
         from openerURL: URL?,
         configuration: WKWebViewConfiguration,
-        spaceID: UUID
+        spaceID: UUID,
+        isPrivate: Bool,
+        privateSession: UUID?
     ) -> BrowserPage? {
         guard #available(macOS 15.4, *), let url, let openerURL, ExtensionBaseURL.isExtensionScheme(url.scheme)
         else { return nil }
@@ -110,7 +122,12 @@ enum WebExtensionsHub {
         guard let context = controller.extensionContext(for: url),
               controller.extensionContext(for: openerURL) === context
         else { return nil }
-        return WebExtensionsManager.makeExtensionPage(configuration: configuration, spaceID: spaceID)
+        return WebExtensionsManager.makeExtensionPage(
+            configuration: configuration,
+            spaceID: spaceID,
+            isPrivate: isPrivate,
+            privateSession: privateSession
+        )
     }
 
     static func pageChanged(_ page: BrowserPage, url: Bool = false, title: Bool = false, loading: Bool = false) {

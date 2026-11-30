@@ -110,6 +110,12 @@ extension WebExtensionsManager {
             webKitConfiguration: configuration
         )
         page.isExtensionPage = true
+        // Its scripts are the page's own: the complement again, as in the
+        // extension's other pages (Tampermonkey's dashboard showed "v0version0").
+        ExtensionComplements.install(
+            in: page.webView.configuration.userContentController,
+            handler: shared.complementHandler
+        )
         return page
     }
 

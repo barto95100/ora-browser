@@ -122,8 +122,8 @@ enum ExtensionMessagesFix {
                     return answer;
                 };
                 try { Object.defineProperty(fixed, "__ombreFixed", { value: true }); } catch (e) {}
-                try { Object.defineProperty(i18n, "getMessage", { value: fixed, writable: true, configurable: true }); }
-                catch (e) { try { i18n.getMessage = fixed; } catch (e2) {} }
+                // Held: WebKit would make another `i18n` later (`keep`).
+                keep(i18n, "getMessage", fixed, false);
             }
             })();
 

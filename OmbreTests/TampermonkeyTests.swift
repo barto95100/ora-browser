@@ -6,8 +6,8 @@ import WebKit
 extension TabManagerTests {
     /// The real Tampermonkey, from the Chrome Web Store (downloaded, as
     /// Ombre installs it): a user script saved through its own dashboard
-    /// runs in a page. Needs the network: `OMBRE_SKIP_NETWORK_TESTS=1`
-    /// skips it (offline).
+    /// runs in a page, and its dashboard, in a tab, shows its version.
+    /// Needs the network: `OMBRE_SKIP_NETWORK_TESTS=1` skips it (offline).
     @MainActor
     @Suite(.enabled(if: ProcessInfo.processInfo.environment["OMBRE_SKIP_NETWORK_TESTS"] != "1"))
     struct Tampermonkey {
@@ -32,10 +32,15 @@ extension TabManagerTests {
             manager.setAllowsUserScripts(true, id: review.id)
             // The test windows are private.
             manager.setAllowsPrivateBrowsing(true, id: review.id)
-            let context = try await wait("Tampermonkey running") {
-                manager.installed.first { $0.id == review.id }?.context
+            // Running again with "Allow User Scripts" (its copy says so).
+            let context = try await wait("Tampermonkey running with user scripts") {
+                manager.installed.first { $0.id == review.id }?.context.flatMap { context in
+                    context.isLoaded && context.webExtension
+                        .manifest[ExtensionComplementPackage.userScriptsAllowedKey] as? Bool == true ? context : nil
+                }
             }
             try await save(Self.script, with: context)
+            try await dashboardShowsTheVersion(of: context)
 
             try await TabManagerTestWindow.run { window in
                 let nsWindow = NSWindow(
@@ -57,6 +62,30 @@ extension TabManagerTests {
                 }
                 #expect(banner == "Tampermonkey works")
             }
+        }
+
+        /// Its dashboard in one of Ombre's tabs (the page Ombre makes for an
+        /// extension's page): its version under its title, from
+        /// `i18n.getMessage("v0version0")`, which WebKit gets wrong and
+        /// Ombre's complement rebuilds. The tab's page had lost the
+        /// complement: it showed "v0version0".
+        @available(macOS 15.4, *)
+        private func dashboardShowsTheVersion(of context: WKWebExtensionContext) async throws {
+            let url = try #require(URL(string: context.baseURL.absoluteString + "options.html#nav=dashboard"))
+            let page = try #require(WebExtensionsHub.extensionPage(for: url, spaceID: UUID()))
+            defer { page.teardown() }
+            page.load(URLRequest(url: url))
+            // Its first draw comes before it is ready: the last one counts.
+            let expected = "v" + (context.webExtension.version ?? "?")
+            var label: String?
+            let deadline = ContinuousClock.now + .seconds(15)
+            while label != expected, ContinuousClock.now < deadline {
+                label = try? await page.webView.evaluateJavaScript(
+                    "(document.querySelector('.version') || {}).textContent || null"
+                ) as? String
+                try await Task.sleep(for: .milliseconds(250))
+            }
+            #expect(label == expected)
         }
 
         /// As its editor saves a new script (its dashboard, options.html).

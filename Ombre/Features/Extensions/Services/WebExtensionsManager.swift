@@ -113,6 +113,8 @@ final class WebExtensionsManager: NSObject, ObservableObject {
     weak var popupWindow: NSWindow?
 
     private let registry = ExtensionRegistry.standard
+    /// The complement's channel in the extensions' pages (`ExtensionComplements`).
+    let complementHandler: ExtensionComplementHandler
     private var windows: [ObjectIdentifier: ExtensionWindow] = [:]
     private var tabs: [UUID: ExtensionTab] = [:]
     /// Tabs the extensions were told about (`didOpenTab`).
@@ -153,6 +155,7 @@ final class WebExtensionsManager: NSObject, ObservableObject {
         // APIs Chrome has and WebKit doesn't, in the extensions' pages, from
         // Ombre: nothing of their packages changes (an app's extension too).
         let complementHandler = ExtensionComplementHandler()
+        self.complementHandler = complementHandler
         ExtensionComplements.configure(pageConfiguration, handler: complementHandler)
         configuration.webViewConfiguration = pageConfiguration
         controller = WKWebExtensionController(configuration: configuration)

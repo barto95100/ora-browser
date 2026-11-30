@@ -23,14 +23,141 @@ extension TabManagerTests {
         document.documentElement.appendChild(banner);
         """
 
+        private static let menuScript = """
+        // ==UserScript==
+        // @name Ombre menu test
+        // @match https://example.com/*
+        // @grant GM_registerMenuCommand
+        // ==/UserScript==
+        document.documentElement.dataset.ombreScript = "ran";
+        GM_registerMenuCommand("Ombre menu", () => { document.documentElement.dataset.ombreMenu = "ran"; });
+        """
+
         @Test func aSavedUserScriptRunsInThePage() async throws {
             guard #available(macOS 15.4, *) else { return }
+            try await withTampermonkey { context in
+                try await save(Self.script, with: context)
+                try await dashboardShowsTheVersion(of: context)
+                try await withExamplePage { _, page in
+                    let banner = try await wait("the user script's banner") {
+                        try? await page.webView.evaluateJavaScript(
+                            "(document.getElementById('ombre-test-banner') || {}).textContent || null"
+                        ) as? String
+                    }
+                    #expect(banner == "Tampermonkey works")
+                }
+            }
+        }
+
+        /// A script's menu command (`GM_registerMenuCommand`) shows in
+        /// Tampermonkey's popup for the page, and runs in it when chosen.
+        @Test func aMenuCommandShowsInThePopupAndRuns() async throws {
+            guard #available(macOS 15.4, *) else { return }
+            try await withTampermonkey { context in
+                try await save(Self.menuScript, with: context)
+                try await withExamplePage { tab, page in
+                    _ = try await wait("the script") {
+                        try? await page.webView.evaluateJavaScript(
+                            "document.documentElement.dataset.ombreScript || null"
+                        ) as? String
+                    }
+                    let adapter = WebExtensionsManager.shared.adapter(for: tab)
+                    let popup = try #require(context.action(for: adapter)?.popupWebView)
+                    let clicked = try await wait("the command in the popup") {
+                        try? await popup.evaluateJavaScript("""
+                        (() => {
+                          const all = Array.from(document.querySelectorAll("body *"));
+                          const item = all.find(e => e.children.length === 0 && e.textContent.trim() === "Ombre menu");
+                          if (!item) return null;
+                          for (const type of ["mousedown", "mouseup", "click"]) {
+                            item.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
+                          }
+                          return "clicked";
+                        })()
+                        """) as? String
+                    }
+                    #expect(clicked == "clicked")
+                    let ran = try await wait("the command run in the page") {
+                        try? await page.webView.evaluateJavaScript(
+                            "document.documentElement.dataset.ombreMenu || null"
+                        ) as? String
+                    }
+                    #expect(ran == "ran")
+                }
+            }
+        }
+
+        /// Its commands to a page already open go through `tabs.sendMessage`:
+        /// with "Auto reload on script enabled" on, turning a script off in
+        /// its popup reloads the tab.
+        @Test func turningAScriptOffInThePopupReloadsTheTab() async throws {
+            guard #available(macOS 15.4, *) else { return }
+            try await withTampermonkey { context in
+                let uuid = try #require(try await save(Self.menuScript, with: context))
+                try await dashboard(["method": "setOption", "name": "autoReload", "value": true], with: context)
+                try await withExamplePage { tab, page in
+                    _ = try await wait("the script") {
+                        try? await page.webView.evaluateJavaScript(
+                            "document.documentElement.dataset.ombreScript || null"
+                        ) as? String
+                    }
+                    _ = try await page.webView.evaluateJavaScript("document.documentElement.dataset.before = 'yes'; 1")
+                    // As its popup's switch does, for the tab shown.
+                    let adapter = WebExtensionsManager.shared.adapter(for: tab)
+                    let popup = try #require(context.action(for: adapter)?.popupWebView)
+                    _ = try await wait("the popup") {
+                        try? await popup.evaluateJavaScript(
+                            "typeof chrome === 'object' && document.readyState === 'complete' ? 'ready' : null"
+                        ) as? String
+                    }
+                    // Its welcome page (tampermonkey.net), opened on install,
+                    // may come late and take the tab's place: closed, and
+                    // example.com the active tab, twice in a row.
+                    var settled = 0
+                    let active = try await wait("example.com alone and active") {
+                        tab.tabManager?.activateTab(tab)
+                        let state = try? await popup.callAsyncJavaScript(
+                            """
+                            for (const other of await chrome.tabs.query({})) {
+                                if (other.url !== "https://example.com/") await chrome.tabs.remove(other.id);
+                            }
+                            const [active] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+                            return active && active.url === "https://example.com/" ? "yes" : "no";
+                            """,
+                            contentWorld: .page
+                        ) as? String
+                        settled = state == "yes" ? settled + 1 : 0
+                        if settled == 1 { try? await Task.sleep(for: .seconds(1)) }
+                        return settled >= 2 ? "yes" : nil
+                    }
+                    #expect(active == "yes")
+                    _ = try await popup.callAsyncJavaScript(
+                        """
+                        return await new Promise(done => chrome.runtime.sendMessage(
+                          { method: "modifyScriptOptions", uuid, enabled: false }, () => done(1)));
+                        """,
+                        arguments: ["uuid": uuid],
+                        contentWorld: .page
+                    )
+                    let reloaded = try await wait("the tab reloaded") {
+                        try? await page.webView.evaluateJavaScript(
+                            "document.documentElement.dataset.before ? null : location.href"
+                        ) as? String
+                    }
+                    #expect(reloaded == "https://example.com/")
+                }
+            }
+        }
+
+        /// Tampermonkey installed as Ombre installs it, with "Allow User
+        /// Scripts" and private windows (the test windows are private).
+        @available(macOS 15.4, *)
+        private func withTampermonkey(_ body: (WKWebExtensionContext) async throws -> Void) async throws {
             let manager = WebExtensionsManager.shared
             let review = try await manager.reviewFromWebStore(Self.storeID)
             manager.install(review, allowAllSites: true)
             defer { manager.remove(id: review.id) }
             manager.setAllowsUserScripts(true, id: review.id)
-            // The test windows are private.
             manager.setAllowsPrivateBrowsing(true, id: review.id)
             // Running again with "Allow User Scripts" (its copy says so).
             let context = try await wait("Tampermonkey running with user scripts") {
@@ -39,28 +166,29 @@ extension TabManagerTests {
                         .manifest[ExtensionComplementPackage.userScriptsAllowedKey] as? Bool == true ? context : nil
                 }
             }
-            try await save(Self.script, with: context)
-            try await dashboardShowsTheVersion(of: context)
+            try await body(context)
+        }
 
+        /// A tab of a browser window the extensions know, on example.com.
+        private func withExamplePage(_ body: (Tab, BrowserPage) async throws -> Void) async throws {
             try await TabManagerTestWindow.run { window in
+                // Off screen, ordered in front of the others (never shown,
+                // never key): the window the extensions see as the last
+                // focused one, whatever the tests before left.
                 let nsWindow = NSWindow(
-                    contentRect: .init(x: 0, y: 0, width: 400, height: 300),
+                    contentRect: .init(x: -20000, y: -20000, width: 400, height: 300),
                     styleMask: [.titled],
                     backing: .buffered,
                     defer: true
                 )
                 nsWindow.isReleasedWhenClosed = false
+                nsWindow.orderFront(nil)
                 WebExtensionsHub.registerWindow(nsWindow, tabManager: window.tabManager, isPrivate: true)
                 defer { nsWindow.close() }
                 let tab = try await window.openSettled("tab")
                 let page = try #require(tab.browserPage)
                 try page.load(URLRequest(url: #require(URL(string: "https://example.com/"))))
-                let banner = try await wait("the user script's banner") {
-                    try? await page.webView.evaluateJavaScript(
-                        "(document.getElementById('ombre-test-banner') || {}).textContent || null"
-                    ) as? String
-                }
-                #expect(banner == "Tampermonkey works")
+                try await body(tab, page)
             }
         }
 
@@ -90,24 +218,35 @@ extension TabManagerTests {
 
         /// As its editor saves a new script (its dashboard, options.html).
         @available(macOS 15.4, *)
-        private func save(_ code: String, with context: WKWebExtensionContext) async throws {
-            let dashboard = try WKWebView(frame: .zero, configuration: #require(context.webViewConfiguration))
+        @discardableResult
+        private func save(_ code: String, with context: WKWebExtensionContext) async throws -> String? {
+            let reply = try await dashboard([
+                "method": "saveScript", "uuid": "new-user-script", "code": code, "new_script": true,
+                "clean": false, "force": false, "reload": false
+            ], with: context)
+            #expect(reply["installed"] as? Bool == true)
+            return reply["uuid"] as? String
+        }
+
+        /// A message from its dashboard (options.html) to its worker, as its
+        /// own pages send them; the answer.
+        @available(macOS 15.4, *)
+        @discardableResult
+        private func dashboard(_ message: [String: Any], with context: WKWebExtensionContext) async throws
+            -> [String: Any]
+        {
+            let page = try WKWebView(frame: .zero, configuration: #require(context.webViewConfiguration))
             let loaded = LoadWaiter()
-            dashboard.navigationDelegate = loaded
-            dashboard.load(URLRequest(url: context.baseURL.appendingPathComponent("options.html")))
+            page.navigationDelegate = loaded
+            page.load(URLRequest(url: context.baseURL.appendingPathComponent("options.html")))
             try await loaded.wait()
-            let saved = try await wait("the script saved") {
-                try? await dashboard.callAsyncJavaScript(
-                    """
-                    return await new Promise(done => chrome.runtime.sendMessage({ method: "saveScript",
-                      uuid: "new-user-script", code, new_script: true, clean: false, force: false, reload: false },
-                      reply => done(reply && reply.installed === true ? "yes" : null)));
-                    """,
-                    arguments: ["code": code],
+            return try await wait("the dashboard's answer") {
+                try? await page.callAsyncJavaScript(
+                    "return await new Promise(done => chrome.runtime.sendMessage(message, reply => done(reply || null)));",
+                    arguments: ["message": message],
                     contentWorld: .page
-                ) as? String
+                ) as? [String: Any]
             }
-            #expect(saved == "yes")
         }
 
         private func wait<T>(_ what: String, _ value: () async throws -> T?) async throws -> T {

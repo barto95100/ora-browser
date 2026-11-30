@@ -633,7 +633,7 @@ private final class AddingWaiter: NSObject, WKNavigationDelegate {
 /// and "probe" for what the worker says.
 @available(macOS 15.4, *)
 @MainActor
-final class WorkerProbe: NSObject, WKWebExtensionControllerDelegate {
+class WorkerProbe: NSObject, WKWebExtensionControllerDelegate {
     let complements: ExtensionComplements
     var messages: [String] = []
 

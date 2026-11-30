@@ -167,7 +167,11 @@ final class ExtensionComplements {
             )
         case "userScripts":
             guard userScriptsAllowed(context.uniqueIdentifier) else { throw Failure.userScriptsOff }
-            return try userScripts.handle(method, details, extensionID: context.uniqueIdentifier)
+            switch method {
+            case "tabMessage": return try await userScriptMessages.tabMessage(details, context: context)
+            case "tabConnect": return try await userScriptMessages.tabConnect(details, context: context)
+            default: return try userScripts.handle(method, details, extensionID: context.uniqueIdentifier)
+            }
         default:
             throw Failure.unknownCall(api)
         }

@@ -49,6 +49,26 @@ struct ExtensionPopupPlacementTests {
         #expect(WebExtensionsManager.popupAnchor(for: "bitwarden", in: nil, among: otherAnchors) == nil)
     }
 
+    /// A popup grown past its screen's edge (WebKit sizes it once shown)
+    /// is shown again at its button, for AppKit to place it whole.
+    @Test func aPopupPastTheScreensEdgeIsPlacedAgain() {
+        #expect(PopoverScreenFit.isWhole(NSRect(x: 20, y: 100, width: 316, height: 400), in: Self.visible))
+        #expect(PopoverScreenFit.isWhole(NSRect(x: -0.5, y: 100, width: 316, height: 400), in: Self.visible))
+        #expect(!PopoverScreenFit.isWhole(NSRect(x: -140, y: 100, width: 316, height: 400), in: Self.visible))
+        #expect(!PopoverScreenFit.isWhole(NSRect(x: 1300, y: 100, width: 316, height: 400), in: Self.visible))
+        #expect(!PopoverScreenFit.isWhole(NSRect(x: 20, y: -30, width: 316, height: 400), in: Self.visible))
+        // Once per size, never one larger than the screen.
+        let past = NSRect(x: -140, y: 100, width: 316, height: 400)
+        #expect(PopoverScreenFit.needsPlacing(past, in: Self.visible, placedSize: nil))
+        #expect(!PopoverScreenFit.needsPlacing(past, in: Self.visible, placedSize: past.size))
+        #expect(PopoverScreenFit.needsPlacing(past, in: Self.visible, placedSize: NSSize(width: 30, height: 30)))
+        #expect(!PopoverScreenFit.needsPlacing(
+            NSRect(x: -10, y: 0, width: 2000, height: 400),
+            in: Self.visible,
+            placedSize: nil
+        ))
+    }
+
     @Test func extensionWindowGetsTheFrameAsked() {
         guard #available(macOS 15.4, *) else { return }
         let frame = WebExtensionsManager.extensionWindowFrame(

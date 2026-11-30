@@ -23,6 +23,13 @@ enum ChromeWebStore {
         text.count == 32 && text.allSatisfy { ("a" ... "p").contains($0) }
     }
 
+    /// A random id in the same form: an extension's own host, when its
+    /// manifest asks for a dynamic address (see `ExtensionBaseURL`).
+    static func randomExtensionID() -> String {
+        let letters = Array("abcdefghijklmnop")
+        return String((0 ..< 32).map { _ in letters[Int.random(in: 0 ..< letters.count)] })
+    }
+
     /// The largest package downloaded, well above any store extension.
     static let maximumPackageSize = 100 * 1024 * 1024
 

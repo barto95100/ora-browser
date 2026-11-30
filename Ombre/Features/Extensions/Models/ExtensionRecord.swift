@@ -13,8 +13,10 @@ struct ExtensionRecord: Codable, Equatable, Identifiable {
         case file(packagePath: String)
     }
 
-    /// Also the extension's identity in WebKit (`uniqueIdentifier`), which
-    /// keeps its storage between launches.
+    /// Also the extension's identity in WebKit (`uniqueIdentifier`, its
+    /// `runtime.id`), which keeps its storage between launches: a UUID, or
+    /// its Chrome Web Store id for one installed from there since it gets it
+    /// (see `hasChromeIdentity`).
     let id: String
     var source: Source
     var name: String
@@ -51,6 +53,9 @@ struct ExtensionRecord: Codable, Equatable, Identifiable {
     var allowsUserScripts: Bool
     /// Its version, as last loaded (to look for updates).
     var version: String?
+    /// The random host of its base URL, for one with its Chrome Web Store id
+    /// whose manifest asks for a dynamic address (see `ExtensionBaseURL`).
+    var dynamicHost: String?
     var installedAt: Date
 
     /// Its short name, else its name: what Ombre calls it in a sentence.
@@ -96,6 +101,7 @@ struct ExtensionRecord: Codable, Equatable, Identifiable {
         allowsPrivateBrowsing = try container.decodeIfPresent(Bool.self, forKey: .allowsPrivateBrowsing) ?? false
         allowsUserScripts = try container.decodeIfPresent(Bool.self, forKey: .allowsUserScripts) ?? false
         version = try container.decodeIfPresent(String.self, forKey: .version)
+        dynamicHost = try container.decodeIfPresent(String.self, forKey: .dynamicHost)
         installedAt = try container.decode(Date.self, forKey: .installedAt)
     }
 
@@ -140,6 +146,12 @@ struct ExtensionRecord: Codable, Equatable, Identifiable {
     var storeID: String? {
         if case let .chromeWebStore(identifier, _) = source { return identifier }
         return nil
+    }
+
+    /// Installed from the Chrome Web Store with its id there, as in Chrome
+    /// (earlier installs keep a UUID).
+    var hasChromeIdentity: Bool {
+        storeID.map { $0 == id } ?? false
     }
 
     /// Where it comes from, under its name.

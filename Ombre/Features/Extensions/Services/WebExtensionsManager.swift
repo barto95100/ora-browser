@@ -300,6 +300,13 @@ final class WebExtensionsManager: NSObject, ObservableObject {
     /// Installs a reviewed extension, with what it asked for; its websites
     /// on all of them, or each asked for the first time (like Safari).
     func install(_ review: Review, allowAllSites: Bool) {
+        // The same store extension reviewed twice: added once.
+        guard index(of: review.id) == nil else {
+            if let path = review.source.packagePath, installed.allSatisfy({ $0.record.path != path }) {
+                ExtensionPackages.remove(path: path)
+            }
+            return
+        }
         var record = ExtensionRecord(id: review.id, source: review.source, name: review.name, appName: review.appName)
         record.shortName = review.webExtension.displayShortName
         record.signingTeam = review.signingTeam
@@ -345,7 +352,7 @@ final class WebExtensionsManager: NSObject, ObservableObject {
             ExtensionPackages.remove(path: pending.package.path)
         }
         if record.bundleIdentifier == nil { ExtensionPackages.remove(path: record.path) }
-        Task { await ExtensionDataFolder.removeAll(of: id, from: controller) }
+        ExtensionDataFolder.startRemoval(of: id, from: controller)
         // Its app's extension can be offered again, if the settings show it.
         if candidateViewers > 0 { refreshCandidates() }
     }
@@ -401,7 +408,7 @@ final class WebExtensionsManager: NSObject, ObservableObject {
         }
         let context = WKWebExtensionContext(for: webExtension)
         context.uniqueIdentifier = id
-        ExtensionBaseURL.apply(to: context, id: id)
+        ExtensionBaseURL.apply(baseURL(of: webExtension, id: id), to: context)
         #if DEBUG
             context.isInspectable = true
         #endif
@@ -500,7 +507,7 @@ final class WebExtensionsManager: NSObject, ObservableObject {
         installed.first { $0.id == context.uniqueIdentifier }?.record
     }
 
-    private func index(of id: String) -> Int? {
+    func index(of id: String) -> Int? {
         installed.firstIndex { $0.id == id }
     }
 

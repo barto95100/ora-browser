@@ -90,9 +90,9 @@ final class ExtensionUserScripts {
         self.folder = folder
     }
 
-    /// Never a path: the extensions' ids are UUIDs.
+    /// Never a path: the extensions' ids are UUIDs or Chrome Web Store ids.
     private func fileURL(for id: String) -> URL? {
-        guard UUID(uuidString: id) != nil else { return nil }
+        guard ExtensionDataFolder.isExtensionID(id) else { return nil }
         return folder.appendingPathComponent("\(id.uppercased()).json")
     }
 

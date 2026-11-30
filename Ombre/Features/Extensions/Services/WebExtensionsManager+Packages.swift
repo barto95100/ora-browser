@@ -30,8 +30,12 @@ extension WebExtensionsManager {
         let data = try await ChromeWebStore.downloadPackage(Self.chromeRequest(url))
         // Signed by its developer, and the extension asked for.
         let zip = try CRXVerifier.verifiedZip(from: data, extensionID: storeID)
-        let id = UUID().uuidString
-        let package = try ExtensionPackages.store(zip: zip, id: id)
+        // Its store id, as in Chrome: Tampermonkey's popup and its website
+        // check it. A UUID while an extension already has it. Removed just
+        // before: its data goes first.
+        await ExtensionDataFolder.waitForRemoval(of: storeID)
+        let id = index(of: storeID) == nil ? storeID : UUID().uuidString
+        let package = try ExtensionPackages.store(zip: zip, id: UUID().uuidString)
         return try await review(
             package: package,
             id: id,
@@ -61,6 +65,21 @@ extension WebExtensionsManager {
             source: .file(packagePath: package.path),
             fallbackName: url.deletingPathExtension().lastPathComponent
         )
+    }
+
+    /// Where the extension's pages and files live (see `ExtensionBaseURL`).
+    /// A host of its own is made once, when its manifest first asks for a
+    /// dynamic address, and kept: its pages' storage depends on it.
+    func baseURL(of webExtension: WKWebExtension, id: String) -> URL? {
+        guard let position = index(of: id) else { return nil }
+        let manifest = webExtension.manifest
+        let record = installed[position].record
+        if record.hasChromeIdentity, record.dynamicHost == nil,
+           ExtensionBaseURL.usesDynamicURL(manifest)
+        {
+            updateRecord(id: id) { $0.dynamicHost = ChromeWebStore.randomExtensionID() }
+        }
+        return index(of: id).flatMap { ExtensionBaseURL.url(for: installed[$0].record, manifest: manifest) }
     }
 
     /// Not added after all: its package goes.

@@ -59,7 +59,28 @@ enum ExtensionComplementScript {
         if (!root || !root.runtime || !root.runtime.id || root.runtime.__ombreComplement) return;
         const send = \#(transport);
         if (!send) return;
-        try { Object.defineProperty(root.runtime, "__ombreComplement", { value: true }); } catch (e) {}
+        // WebKit holds the objects under its namespaces (`chrome.runtime`,
+        // `chrome.i18n`, `chrome.permissions`) weakly: once collected, the
+        // next read makes a new one, without what Ombre set on it
+        // (Tampermonkey's dashboard lost the i18n fix). Those Ombre changes
+        // are held by the namespace, under a symbol of its own.
+        const held = [];
+        for (const namespace of new Set([globalThis.browser, globalThis.chrome])) {
+            if (!namespace) continue;
+            try { Object.defineProperty(namespace, Symbol("ombre"), { value: held }); } catch (e) {}
+        }
+        function keep(target, name, value, enumerable = true) {
+            if (!target) return false;
+            if (!held.includes(target)) held.push(target);
+            try {
+                Object.defineProperty(target, name,
+                    { value: value, writable: true, enumerable: enumerable, configurable: true });
+                return true;
+            } catch (e) {
+                return false;
+            }
+        }
+        keep(root.runtime, "__ombreComplement", true, false);
 
         const manifest = root.runtime.getManifest() || {};
         const declared = new Set([].concat(manifest.permissions || [], manifest.optional_permissions || [])
@@ -290,7 +311,7 @@ enum ExtensionComplementScript {
                 const getContexts = (filter, callback) => either(call("offscreen", "contexts", filter || {}), callback);
                 for (const namespace of new Set([globalThis.browser, globalThis.chrome])) {
                     if (namespace && namespace.runtime && !namespace.runtime.getContexts) {
-                        try { namespace.runtime.getContexts = getContexts; } catch (e) {}
+                        keep(namespace.runtime, "getContexts", getContexts);
                     }
                 }
             }
@@ -378,10 +399,7 @@ enum ExtensionComplementScript {
             for (const namespace of new Set([globalThis.browser, globalThis.chrome])) {
                 if (!namespace || !namespace.runtime) continue;
                 for (const [name, value] of [["onUserScriptMessage", onMessage], ["onUserScriptConnect", onConnect]]) {
-                    if (namespace.runtime[name] !== undefined) continue;
-                    const property = { value: value, enumerable: true, configurable: true };
-                    try { Object.defineProperty(namespace.runtime, name, property); }
-                    catch (e) {}
+                    if (namespace.runtime[name] === undefined) keep(namespace.runtime, name, value);
                 }
             }
             // Its tab, as the tabs API sees it (Ombre gives its address).
@@ -473,60 +491,6 @@ enum ExtensionComplementScript {
                     for (const values of early) portOnMessage.dispatch(...values);
                 });
             };
-        }
-
-    """#
-
-    /// `permissions.contains`, `request`, `remove` for the added APIs.
-    private static let permissionsPart = #"""
-        // The permissions of these APIs: WebKit doesn't know them. And what
-        // Ombre added to its copy (native messaging, for its own channel)
-        // isn't the extension's: never granted to it, as before.
-        const permissions = root.permissions;
-        const hidden = new Set(Array.isArray(manifest.ombre_added_permissions) ? manifest.ombre_added_permissions : []);
-        if (permissions) {
-            const split = value => {
-                const names = (value && value.permissions) || [];
-                return {
-                    added: names.filter(name => ours.has(name)),
-                    hidden: names.filter(name => hidden.has(name)),
-                    rest: Object.assign({}, value || {},
-                        { permissions: names.filter(name => !ours.has(name) && !hidden.has(name)) })
-                };
-            };
-            const original = {
-                contains: permissions.contains && permissions.contains.bind(permissions),
-                request: permissions.request && permissions.request.bind(permissions),
-                remove: permissions.remove && permissions.remove.bind(permissions),
-                getAll: permissions.getAll && permissions.getAll.bind(permissions)
-            };
-            const wrapped = method => (value, callback) => {
-                const parts = split(value);
-                if (!parts.added.length && !parts.hidden.length) return original[method](value, callback);
-                if (parts.hidden.length && method !== "remove") return either(Promise.resolve(false), callback);
-                const hasRest = parts.rest.permissions.length || (parts.rest.origins || []).length;
-                const theirs = () => hasRest ? Promise.resolve(original[method](parts.rest)) : Promise.resolve(true);
-                const ombres = () => parts.added.length
-                    ? call("permissions", method, { permissions: parts.added }) : Promise.resolve(true);
-                // All or nothing, as Chrome: Ombre's only once the rest is granted.
-                const result = method === "request"
-                    ? theirs().then(granted => granted ? ombres() : false)
-                    : Promise.all([theirs(), ombres()]).then(([a, b]) => a && b);
-                return either(result.then(value => !!value), callback);
-            };
-            for (const method of ["contains", "request", "remove"]) {
-                if (!original[method]) continue;
-                try { permissions[method] = wrapped(method); } catch (e) {}
-            }
-            if (original.getAll) {
-                try {
-                    permissions.getAll = callback => either(Promise.resolve(original.getAll()).then(all => {
-                        const names = ((all && all.permissions) || []).filter(name => !hidden.has(name));
-                        return call("permissions", "granted", {}).then(granted =>
-                            Object.assign({}, all, { permissions: names.concat(granted || []) }));
-                    }), callback);
-                } catch (e) {}
-            }
         }
 
     """#

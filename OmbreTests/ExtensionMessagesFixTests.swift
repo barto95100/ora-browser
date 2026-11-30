@@ -72,6 +72,21 @@ struct ExtensionMessagesFixTests {
         web.load(URLRequest(url: context.baseURL.appendingPathComponent("page.html")))
         try await loaded.wait()
         #expect(try await web.evaluateJavaScript(Self.calls) as? String == Self.expected)
+        // WebKit makes `chrome.i18n` again later (once its object is
+        // collected): the fix stays, from the page's own scripts.
+        let later = try await web.callAsyncJavaScript(
+            """
+            for (let round = 0; round < 12; round++) {
+                let garbage = [];
+                for (let i = 0; i < 1000; i++) garbage.push({ i, list: new Array(200).fill(i) });
+                garbage = null;
+                await new Promise(done => setTimeout(done, 25));
+            }
+            return \(Self.calls);
+            """,
+            contentWorld: .page
+        )
+        #expect(later as? String == Self.expected)
     }
 
     /// In the service worker of Ombre's copy: from the messages it carries.

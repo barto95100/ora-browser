@@ -274,6 +274,14 @@ final class ExtensionComplements {
     /// Extension pages get the complement and its channel (`handler`).
     static func configure(_ configuration: WKWebViewConfiguration, handler: WKScriptMessageHandlerWithReply) {
         let content = WKUserContentController()
+        install(in: content, handler: handler)
+        configuration.userContentController = content
+    }
+
+    /// The complement and its channel in a page's scripts: one of Ombre's
+    /// pages showing an extension's page (a tab, a window) has its own,
+    /// not the extensions' configuration's.
+    static func install(in content: WKUserContentController, handler: WKScriptMessageHandlerWithReply) {
         content.addUserScript(WKUserScript(
             source: ExtensionComplementScript.pageSource,
             injectionTime: .atDocumentStart,
@@ -281,7 +289,6 @@ final class ExtensionComplements {
             in: .page
         ))
         content.addScriptMessageHandler(handler, contentWorld: .page, name: ExtensionComplementScript.handlerName)
-        configuration.userContentController = content
     }
 
     /// From an extension page (`ExtensionComplementScript.handlerName`): the

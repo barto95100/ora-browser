@@ -60,6 +60,33 @@ extension TabManagerTests {
             try await body()
         }
 
+        /// Only web pages are asked, and only through Ombre's function if
+        /// the page has it: an extension's page (Tampermonkey's ask.html) said
+        /// "window.__triggerPiP is not a function" in its console.
+        @Test func onlyWebPagesWithTheFunctionAreAsked() async throws {
+            for address in [
+                "safari-web-extension://abc/ask.html",
+                "chrome-extension://abc/ask.html",
+                "about:blank",
+                "ombre://settings"
+            ] {
+                #expect(try TabManager
+                    .pictureInPictureCall(isActive: false, url: #require(URL(string: address))) == nil)
+            }
+            #expect(TabManager.pictureInPictureCall(isActive: true, url: URL(fileURLWithPath: "/tmp/a.html")) != nil)
+            let web = try #require(URL(string: "https://example.com"))
+            let call = try #require(TabManager.pictureInPictureCall(isActive: false, url: web))
+            try await TabManagerTestWindow.run { window in
+                let tab = try await window.openLoaded("plain")
+                await window.waitUntil("load over") { tab.browserPage?.isLoading == false }
+                _ = try await evaluate("delete window.__triggerPiP; true", in: tab)
+                #expect(try await evaluate(call, in: tab) as? String == "absent")
+                try await recordPiPRequests(of: tab, in: window, answer: "'started'")
+                #expect(try await evaluate(call, in: tab) as? String == "started")
+                #expect(try await pipRequests(of: tab) == "leave;")
+            }
+        }
+
         @Test func leavingTabIsAskedToGoToPiP() async throws {
             try await withAutoPiP {
                 try await TabManagerTestWindow.run { window in

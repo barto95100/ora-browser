@@ -47,6 +47,7 @@ final class ExtensionComplements {
     let userScripts: ExtensionUserScripts
     let idle: ExtensionIdle
     let notifications: ExtensionNotifications
+    let browsingData: ExtensionBrowsingData
     let events = ExtensionEvents()
     /// The extension running now, by id (the manager's).
     var loadedContext: (String) -> WKWebExtensionContext? = { _ in nil }
@@ -79,6 +80,7 @@ final class ExtensionComplements {
         userScripts: ExtensionUserScripts = ExtensionUserScripts(),
         idle: ExtensionIdle = ExtensionIdle(),
         notifications: ExtensionNotifications = ExtensionNotifications(),
+        browsingData: ExtensionBrowsingData = ExtensionBrowsingData(),
         grants: ExtensionComplementGrants = ExtensionComplementGrants()
     ) {
         self.privacy = privacy
@@ -86,6 +88,7 @@ final class ExtensionComplements {
         self.userScripts = userScripts
         self.idle = idle
         self.notifications = notifications
+        self.browsingData = browsingData
         self.grants = grants
         userScripts.didChange = { [weak self] _ in self?.userScriptsDidChange() }
         idle.stateChanged = { [weak self] id, state in self?.events.dispatch("idle.onStateChanged", [state], to: id) }
@@ -165,6 +168,13 @@ final class ExtensionComplements {
                 extensionID: context.uniqueIdentifier,
                 extensionName: context.webExtension.displayShortName ?? context.webExtension.displayName
             )
+        case "browsingData":
+            return try await browsingData.handle(method, details, caller: .init(
+                id: context.uniqueIdentifier,
+                name: context.webExtension.displayShortName ?? context.webExtension.displayName
+                    ?? context.uniqueIdentifier,
+                includesPrivate: context.hasAccessToPrivateData
+            ))
         case "userScripts":
             guard userScriptsAllowed(context.uniqueIdentifier) else { throw Failure.userScriptsOff }
             switch method {

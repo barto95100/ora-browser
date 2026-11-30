@@ -51,6 +51,9 @@ struct ExtensionRecord: Codable, Equatable, Identifiable {
     /// May run user scripts (`chrome.userScripts`): off by default, like
     /// Chrome's "Allow User Scripts".
     var allowsUserScripts: Bool
+    /// What it may remove without asking (`browsingData`, "Always Allow"):
+    /// `ExtensionBrowsingData.Consent` names.
+    var browsingDataAllowed: [String]
     /// Its version, as last loaded (to look for updates).
     var version: String?
     /// The random host of its base URL, for one with its Chrome Web Store id
@@ -78,6 +81,7 @@ struct ExtensionRecord: Codable, Equatable, Identifiable {
         isPinned = true
         allowsPrivateBrowsing = false
         allowsUserScripts = false
+        browsingDataAllowed = []
         installedAt = Date()
     }
 
@@ -100,6 +104,7 @@ struct ExtensionRecord: Codable, Equatable, Identifiable {
         isPinned = try container.decodeIfPresent(Bool.self, forKey: .isPinned) ?? true
         allowsPrivateBrowsing = try container.decodeIfPresent(Bool.self, forKey: .allowsPrivateBrowsing) ?? false
         allowsUserScripts = try container.decodeIfPresent(Bool.self, forKey: .allowsUserScripts) ?? false
+        browsingDataAllowed = try container.decodeIfPresent([String].self, forKey: .browsingDataAllowed) ?? []
         version = try container.decodeIfPresent(String.self, forKey: .version)
         dynamicHost = try container.decodeIfPresent(String.self, forKey: .dynamicHost)
         installedAt = try container.decode(Date.self, forKey: .installedAt)
@@ -278,6 +283,7 @@ enum ExtensionPermissionText {
     private static let descriptions: [String: String] = [
         "activeTab": String(localized: "The tab you use it on"),
         "alarms": String(localized: "Run tasks on a schedule"),
+        "browsingData": String(localized: "Remove your browsing data"),
         "clipboardRead": String(localized: "Read the clipboard"),
         "clipboardWrite": String(localized: "Write to the clipboard"),
         "contextMenus": String(localized: "Add items to context menus"),

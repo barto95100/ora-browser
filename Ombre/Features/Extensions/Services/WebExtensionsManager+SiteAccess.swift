@@ -263,7 +263,14 @@ extension WebExtensionsManager {
     }
 
     /// A question in the front window (or alone if there is none).
-    func ask(title: String, message: String, buttons: [String], answer: @escaping (Int) -> Void) {
+    /// A sheet over `window` (else the front window), or a dialog without one.
+    func ask(
+        title: String,
+        message: String,
+        in window: NSWindow? = nil,
+        buttons: [String],
+        answer: @escaping (Int) -> Void
+    ) {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = message
@@ -273,7 +280,7 @@ extension WebExtensionsManager {
         let index: (NSApplication.ModalResponse) -> Int = { response in
             response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
         }
-        if let window = focusedWindow?.window {
+        if let window = window ?? focusedWindow?.window {
             alert.beginSheetModal(for: window) { answer(index($0)) }
         } else {
             answer(index(alert.runModal()))

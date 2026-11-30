@@ -102,6 +102,13 @@ final class BrowserEngine {
         profileCacheLock.unlock()
     }
 
+    /// The open private windows' data (`browsingData` of an extension allowed
+    /// there). A private page made without a window's session has a store
+    /// of its own, not here.
+    var privateDataStores: [WKWebsiteDataStore] {
+        profileCacheLock.withLock { Array(privateSessions.values) }
+    }
+
     /// Whether a private window's session is kept, for the tests.
     func hasPrivateSession(_ privateSession: UUID) -> Bool {
         profileCacheLock.lock()

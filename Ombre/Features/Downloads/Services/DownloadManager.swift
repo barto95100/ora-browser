@@ -264,8 +264,20 @@ class DownloadManager: ObservableObject {
         }
     }
 
-    private func refreshRecentDownloads() {
+    func refreshRecentDownloads() {
         loadRecentDownloads()
+    }
+
+    /// Removes the finished downloads (completed, failed, cancelled) started
+    /// since `date` from the list, in all its windows' database: the files
+    /// stay. The windows' lists are refreshed by their managers.
+    static func removeFinished(since date: Date, in context: ModelContext) {
+        let descriptor = FetchDescriptor<Download>(predicate: #Predicate { $0.createdAt >= date })
+        guard let downloads = try? context.fetch(descriptor) else { return }
+        let finished = downloads.filter { $0.status == .completed || $0.status == .failed || $0.status == .cancelled }
+        guard !finished.isEmpty else { return }
+        finished.forEach(context.delete)
+        context.saveOrLog("remove finished downloads")
     }
 
     /// Helper to get default downloads directory

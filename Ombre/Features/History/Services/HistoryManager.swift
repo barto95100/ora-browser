@@ -128,6 +128,19 @@ class HistoryManager: ObservableObject {
         }
     }
 
+    /// Removes the pages visited since `date` in every space of the database.
+    static func removeAll(since date: Date, in context: ModelContext) {
+        let descriptor = FetchDescriptor<History>(predicate: #Predicate { $0.lastAccessedAt >= date })
+        do {
+            for history in try context.fetch(descriptor) {
+                context.delete(history)
+            }
+            try context.save()
+        } catch {
+            logger.error("Failed to remove history: \(String(describing: error), privacy: .public)")
+        }
+    }
+
     /// Whether it worked (failures are logged).
     @discardableResult
     func clearContainerHistory(_ container: TabContainer) -> Bool {

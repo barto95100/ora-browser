@@ -20,10 +20,14 @@ struct ExtensionComplementTests {
     }
 
     @available(macOS 15.4, *)
-    private func makeComplements(_ setting: Setting) throws -> ExtensionComplements {
+    private func makeComplements(
+        _ setting: Setting,
+        browsingData: ExtensionBrowsingData? = nil
+    ) throws -> ExtensionComplements {
         let defaults = try makeDefaults()
         return ExtensionComplements(
             privacy: ExtensionPrivacy(settings: setting, defaults: defaults, key: "privacy"),
+            browsingData: browsingData ?? ExtensionBrowsingData(),
             grants: ExtensionComplementGrants(defaults: defaults, key: "grants")
         )
     }
@@ -263,11 +267,40 @@ struct ExtensionComplementTests {
         #expect(OffscreenDocuments.url("safari-web-extension://other/off.html", in: base) == nil)
     }
 
+    /// `chrome.browsingData`: Chrome's methods, through Ombre; passwords
+    /// refused as an API Ombre doesn't have.
+    @Test func browsingDataInAnExtensionPage() async throws {
+        guard #available(macOS 15.4, *) else { return }
+        let spy = ExtensionBrowsingDataTests.Spy()
+        let messages = try await runPage(setting: Setting(), browsingData: spy.make(), files: [
+            "manifest.json": #"{"manifest_version":2,"name":"B","version":"1","permissions":["browsingData"],"background":{"page":"bg.html","persistent":true}}"#,
+            "bg.html": "<script src=bg.js></script>",
+            "bg.js": """
+            (async () => {
+              await chrome.browsingData.removeCache({ since: 0 });
+              await new Promise(done => chrome.browsingData.remove({}, { history: true, passwords: true }, done));
+              const refused = await chrome.browsingData.removePasswords({}).then(() => "removed", e => e.message);
+              const settings = await chrome.browsingData.settings();
+              probe([refused, settings.dataRemovalPermitted.passwords, settings.dataRemovalPermitted.cookies].join(" | "));
+            })().catch(error => probe("error " + error.message));
+            """
+        ])
+        #expect(messages == ["'browsingData.removePasswords' is not supported. | false | true"])
+        #expect(spy.storesAsked == [false])
+        #expect(spy.asked == [[.history]])
+        #expect(spy.history.count == 1)
+    }
+
     @available(macOS 15.4, *)
-    private func runPage(setting: Setting, count: Int = 1, files: [String: String]) async throws -> [String] {
+    private func runPage(
+        setting: Setting,
+        browsingData: ExtensionBrowsingData? = nil,
+        count: Int = 1,
+        files: [String: String]
+    ) async throws -> [String] {
         let folder = try Self.makeExtension(files)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let complements = try makeComplements(setting)
+        let complements = try makeComplements(setting, browsingData: browsingData)
         let probe = Probe()
         let configuration = WKWebExtensionController.Configuration.nonPersistent()
         let pages = configuration.webViewConfiguration ?? WKWebViewConfiguration()

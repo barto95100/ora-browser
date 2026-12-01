@@ -10,6 +10,13 @@ enum StaleData {
         FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first
     }
 
+    /// WebKit's folder of the app: `Library/WebKit` in the App Sandbox (the
+    /// tests' app), `Library/WebKit/<bundle id>` outside (Ombre).
+    static var webKit: URL? {
+        let folder = library?.appendingPathComponent("WebKit", isDirectory: true)
+        return AppSandbox.isActive ? folder : folder?.appendingPathComponent(AppIdentity.bundleIdentifier)
+    }
+
     /// Disk space of a file or folder, its contents included.
     static func size(of url: URL) -> Int64 {
         let keys: Set<URLResourceKey> = [.totalFileAllocatedSizeKey, .isDirectoryKey]

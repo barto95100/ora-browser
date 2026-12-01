@@ -21,6 +21,9 @@ class DownloadManager: ObservableObject {
     }
 
     weak var toastManager: ToastManager?
+    /// A private window's: its downloads' quarantine doesn't say where they
+    /// came from (`DownloadQuarantine`).
+    var isPrivate = false
 
     /// What a running WebKit download needs, keyed by its task ID.
     private struct Transfer {
@@ -192,6 +195,12 @@ class DownloadManager: ObservableObject {
 
         task.onFinish = { [weak self] in
             guard let self, let transfer = self.transfers[task.id] else { return }
+            DownloadQuarantine.apply(
+                to: transfer.destinationURL,
+                source: task.originalURL,
+                page: task.pageURL,
+                isPrivate: self.isPrivate
+            )
             self.cleanupTask(task.id)
             self.completeDownload(transfer.download, destinationURL: transfer.destinationURL)
         }

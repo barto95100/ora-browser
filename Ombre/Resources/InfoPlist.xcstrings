@@ -45,6 +45,60 @@
         }
       }
     },
+    "NSDesktopFolderUsageDescription" : {
+      "comment" : "Privacy - NSDesktopFolderUsageDescription",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Opens the files on your desktop that you choose to view in Ombre."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvre les fichiers de votre bureau que vous choisissez d’afficher dans Ombre."
+          }
+        }
+      }
+    },
+    "NSDocumentsFolderUsageDescription" : {
+      "comment" : "Privacy - NSDocumentsFolderUsageDescription",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Opens the files in your Documents folder that you choose to view in Ombre."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvre les fichiers de votre dossier Documents que vous choisissez d’afficher dans Ombre."
+          }
+        }
+      }
+    },
+    "NSDownloadsFolderUsageDescription" : {
+      "comment" : "Privacy - NSDownloadsFolderUsageDescription",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Saves the files you download from websites in your Downloads folder."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistre dans votre dossier Téléchargements les fichiers que vous téléchargez depuis les sites web."
+          }
+        }
+      }
+    },
     "NSLocationUsageDescription" : {
       "comment" : "Privacy - NSLocationUsageDescription",
       "extractionState" : "extracted_with_value",

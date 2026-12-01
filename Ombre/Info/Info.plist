@@ -88,6 +88,12 @@
 	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>Allows websites to use the camera, for example during video calls.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Opens the files on your desktop that you choose to view in Ombre.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Opens the files in your Documents folder that you choose to view in Ombre.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Saves the files you download from websites in your Downloads folder.</string>
 	<key>NSLocationUsageDescription</key>
 	<string>Lets websites you approve know your location, for example for maps or nearby stores.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>

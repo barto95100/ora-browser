@@ -17,7 +17,8 @@ extension Tab {
         guard let file = fileToLoad, fileAccessURL == nil else { return }
 
         if let bookmark = fileBookmark, let resolved = Self.resolve(bookmark) {
-            guard resolved.url.startAccessingSecurityScopedResource() else { return }
+            // Outside the App Sandbox (Ombre, not its tests) nothing has to start.
+            guard resolved.url.startAccessingSecurityScopedResource() || !AppSandbox.isActive else { return }
             fileAccessURL = resolved.url
             if resolved.isStale {
                 fileBookmark = Self.bookmark(for: resolved.url)

@@ -19,12 +19,13 @@ final class LocalFolderAccess: @unchecked Sendable {
         var kept: [Data] = []
         for bookmark in bookmarks {
             var isStale = false
+            // Outside the App Sandbox (Ombre, not its tests) nothing has to start: kept.
             guard let folder = try? URL(
                 resolvingBookmarkData: bookmark,
                 options: .withSecurityScope,
                 relativeTo: nil,
                 bookmarkDataIsStale: &isStale
-            ), folder.startAccessingSecurityScopedResource() else { continue }
+            ), folder.startAccessingSecurityScopedResource() || !AppSandbox.isActive else { continue }
             folders.append(folder)
             kept.append(isStale ? (Self.bookmark(for: folder) ?? bookmark) : bookmark)
         }

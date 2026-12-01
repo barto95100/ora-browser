@@ -7,14 +7,14 @@ import WebKit
 @MainActor
 struct ExtensionDataRemovalTests {
     @Test func theFolderIsOnlyTheExtensionsOwn() {
-        let library = URL(fileURLWithPath: "/Library-test")
+        let webKit = URL(fileURLWithPath: "/WebKit-test")
         let store = UUID()
         let id = UUID().uuidString
-        let folder = ExtensionDataFolder.url(library: library, store: store, extensionID: id)
-        #expect(folder?.path == "/Library-test/WebKit/WebExtensions/\(store.uuidString)/\(id)")
-        #expect(ExtensionDataFolder.url(library: library, store: store, extensionID: "") == nil)
-        #expect(ExtensionDataFolder.url(library: library, store: store, extensionID: "../Other") == nil)
-        #expect(ExtensionDataFolder.url(library: library, store: store, extensionID: "\(id)/..") == nil)
+        let folder = ExtensionDataFolder.url(webKit: webKit, store: store, extensionID: id)
+        #expect(folder?.path == "/WebKit-test/WebExtensions/\(store.uuidString)/\(id)")
+        #expect(ExtensionDataFolder.url(webKit: webKit, store: store, extensionID: "") == nil)
+        #expect(ExtensionDataFolder.url(webKit: webKit, store: store, extensionID: "../Other") == nil)
+        #expect(ExtensionDataFolder.url(webKit: webKit, store: store, extensionID: "\(id)/..") == nil)
     }
 
     /// WebKit's `removeData` used to leave the folder (uBlock's: 120 MB).
@@ -33,15 +33,15 @@ struct ExtensionDataRemovalTests {
 
         let store = UUID()
         let controller = WKWebExtensionController(configuration: .init(identifier: store))
-        let library = try #require(ExtensionDataFolder.library)
-        let storeFolder = library.appendingPathComponent("WebKit/WebExtensions/\(store.uuidString)")
+        let webKit = try #require(ExtensionDataFolder.webKit)
+        let storeFolder = webKit.appendingPathComponent("WebExtensions/\(store.uuidString)")
         defer { try? FileManager.default.removeItem(at: storeFolder) }
 
         let context = try await WKWebExtensionContext(for: WKWebExtension(resourceBaseURL: source))
         let id = UUID().uuidString
         context.uniqueIdentifier = id
         try controller.load(context)
-        let folder = try #require(ExtensionDataFolder.url(library: library, store: store, extensionID: id))
+        let folder = try #require(ExtensionDataFolder.url(webKit: webKit, store: store, extensionID: id))
         for _ in 0 ..< 100 where !FileManager.default.fileExists(atPath: folder.path) {
             try await Task.sleep(for: .milliseconds(50))
         }

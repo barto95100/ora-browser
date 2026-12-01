@@ -78,6 +78,7 @@ ZONES = {
 NOT_SHOWN_FILES = {
     "Ombre/Features/Extensions/Services/ExtensionDataFolder.swift",
     "Ombre/Features/Extensions/Services/ExtensionRegistry.swift",
+    "Ombre/Core/Persistence/SandboxDataMigration.swift",
     "Ombre/Features/Extensions/Services/SafariExtensionScanner.swift",
     "Ombre/Features/TimeFocus/Services/BrowsingTimeStore.swift",
     "Ombre/Core/Utilities/TestHost.swift",

@@ -26,6 +26,12 @@ final class BrowserDownloadTask: NSObject, WKDownloadDelegate {
         download.progress
     }
 
+    /// The page that started it (for its quarantine, `DownloadQuarantine`).
+    var pageURL: URL? {
+        guard #available(macOS 15.2, *) else { return nil }
+        return download.originatingFrame.request.url
+    }
+
     func cancel() {
         download.cancel()
     }

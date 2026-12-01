@@ -75,12 +75,12 @@ struct ExtensionIdentityTests {
     /// A store id names the extension's folders; nothing else that could
     /// be a path does.
     @Test func storeIDsNameFoldersNeverPaths() throws {
-        let library = URL(fileURLWithPath: "/L")
+        let webKit = URL(fileURLWithPath: "/W")
         let store = UUID()
-        #expect(ExtensionDataFolder.url(library: library, store: store, extensionID: Self.storeID)?
+        #expect(ExtensionDataFolder.url(webKit: webKit, store: store, extensionID: Self.storeID)?
             .lastPathComponent == Self.storeID)
         for id in ["../x", "dhdgffkkebhmkfjojejmpbldmpobfkfz", "", "a/b"] {
-            #expect(ExtensionDataFolder.url(library: library, store: store, extensionID: id) == nil)
+            #expect(ExtensionDataFolder.url(webKit: webKit, store: store, extensionID: id) == nil)
         }
 
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("ids-\(UUID().uuidString)")

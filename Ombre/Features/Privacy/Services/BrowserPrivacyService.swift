@@ -320,7 +320,7 @@ final class BrowserPrivacyService {
         let identifiers: [String] = await withCheckedContinuation { continuation in
             ruleListStore.getAvailableContentRuleListIdentifiers { continuation.resume(returning: $0 ?? []) }
         }
-        let folder = StaleData.library?.appendingPathComponent("WebKit/ContentRuleLists", isDirectory: true)
+        let folder = StaleData.webKit?.appendingPathComponent("ContentRuleLists", isDirectory: true)
         var removed: [(name: String, bytes: Int64)] = []
         var activeRevisions: [String: String] = [:]
         for record in SettingsStore.shared.adBlockFilterLists {

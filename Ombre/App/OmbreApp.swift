@@ -106,6 +106,11 @@ class AppState: ObservableObject {
 struct OmbreApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
 
+    init() {
+        // Before anything reads Ombre's data: it was in the sandbox's container.
+        SandboxDataMigration.runAtLaunch()
+    }
+
     var body: some Scene {
         WindowGroup(id: "normal") {
             OmbreRoot()

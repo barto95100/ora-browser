@@ -71,6 +71,9 @@ targets:
         NSMicrophoneUsageDescription: "Allows websites to use the microphone, for example during calls or dictation."
         NSLocationUsageDescription: "Lets websites you approve know your location, for example for maps or nearby stores."
         NSLocationWhenInUseUsageDescription: "Lets websites you approve know your location, for example for maps or nearby stores."
+        NSDownloadsFolderUsageDescription: "Saves the files you download from websites in your Downloads folder."
+        NSDocumentsFolderUsageDescription: "Opens the files in your Documents folder that you choose to view in Ombre."
+        NSDesktopFolderUsageDescription: "Opens the files on your desktop that you choose to view in Ombre."
         SUEnableAutomaticChecks: NO
         SUEnableInstallerLauncherService: YES
         # Agents drive Ombre through Apple Events (Ombre/Resources/Ombre.sdef,
@@ -164,7 +167,9 @@ targets:
           DEVELOPMENT_TEAM: Q76T6LDBBZ
         Test:
           PRODUCT_BUNDLE_IDENTIFIER: com.barto95100.ora.tests
-          CODE_SIGN_ENTITLEMENTS: Ombre/Info/Ombre-dev.entitlements
+          # In the App Sandbox, unlike Ombre: its own container keeps the
+          # tests away from the user's data.
+          CODE_SIGN_ENTITLEMENTS: Ombre/Info/Ombre-tests.entitlements
           CODE_SIGN_STYLE: Automatic
           CODE_SIGN_IDENTITY: "Apple Development"
           ENABLE_HARDENED_RUNTIME: NO

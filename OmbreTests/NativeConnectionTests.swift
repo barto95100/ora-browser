@@ -34,8 +34,8 @@ struct NativeConnectionTests {
         let controller = WKWebExtensionController(configuration: .init(identifier: store))
         let delegate = Recorder()
         controller.delegate = delegate
-        let library = try #require(ExtensionDataFolder.library)
-        let storeFolder = library.appendingPathComponent("WebKit/WebExtensions/\(store.uuidString)")
+        let webKit = try #require(ExtensionDataFolder.webKit)
+        let storeFolder = webKit.appendingPathComponent("WebExtensions/\(store.uuidString)")
         defer { try? FileManager.default.removeItem(at: storeFolder) }
         let context = try await WKWebExtensionContext(for: WKWebExtension(resourceBaseURL: source))
         context.setPermissionStatus(.grantedExplicitly, for: .nativeMessaging)

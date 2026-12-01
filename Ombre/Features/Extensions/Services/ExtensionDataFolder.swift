@@ -9,18 +9,19 @@ private let logger = Logger(category: "Extensions")
 /// storage but leaves its folder (state, registered scripts, network rules,
 /// over 100 MB for a content blocker).
 enum ExtensionDataFolder {
-    /// `<Library>/WebKit/WebExtensions/<store>/<extension>`; nil for an
-    /// identifier that isn't a UUID or a Chrome Web Store id (never a path).
-    static func url(library: URL, store: UUID, extensionID: String) -> URL? {
+    /// `<WebKit>/WebExtensions/<store>/<extension>`; nil for an identifier
+    /// that isn't a UUID or a Chrome Web Store id (never a path).
+    static func url(webKit: URL, store: UUID, extensionID: String) -> URL? {
         guard isExtensionID(extensionID) else { return nil }
-        return library
-            .appendingPathComponent("WebKit/WebExtensions", isDirectory: true)
+        return webKit
+            .appendingPathComponent("WebExtensions", isDirectory: true)
             .appendingPathComponent(store.uuidString, isDirectory: true)
             .appendingPathComponent(extensionID, isDirectory: true)
     }
 
-    static var library: URL? {
-        StaleData.library
+    /// WebKit's folder of the app (`StaleData.webKit`).
+    static var webKit: URL? {
+        StaleData.webKit
     }
 
     /// The folders of extensions no longer in the registry: removed before
@@ -58,8 +59,8 @@ enum ExtensionDataFolder {
 
     /// Removes `orphans`, at launch; logged with the space freed.
     static func removeOrphans(keeping installedIDs: Set<String>, currentStore: UUID) {
-        guard let library else { return }
-        let root = library.appendingPathComponent("WebKit/WebExtensions", isDirectory: true)
+        guard let webKit else { return }
+        let root = webKit.appendingPathComponent("WebExtensions", isDirectory: true)
         var removed: [(name: String, bytes: Int64)] = []
         for folder in orphans(in: root, keeping: installedIDs, currentStore: currentStore) {
             let bytes = StaleData.size(of: folder)
@@ -114,8 +115,8 @@ enum ExtensionDataFolder {
         let own = records.filter { $0.uniqueIdentifier == extensionID }
         if !own.isEmpty { await controller.removeData(ofTypes: types, from: own) }
 
-        guard let library, let store = controller.configuration.identifier,
-              let folder = url(library: library, store: store, extensionID: extensionID)
+        guard let webKit, let store = controller.configuration.identifier,
+              let folder = url(webKit: webKit, store: store, extensionID: extensionID)
         else { return }
         await Task.detached(priority: .utility) {
             do {

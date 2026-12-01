@@ -33,6 +33,7 @@ final class WindowSession: ObservableObject {
         historyManager = HistoryManager(modelContainer: container, modelContext: modelContext)
         mediaController = MediaController()
         downloadManager = DownloadManager(modelContainer: container, modelContext: modelContext)
+        downloadManager.isPrivate = isPrivate
         tabManager = TabManager(
             modelContainer: container,
             modelContext: modelContext,

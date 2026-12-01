@@ -49,8 +49,29 @@ final class BrowserEngineProfile {
                 return
             }
 
-            dataStore.removeData(ofTypes: mappedTypes, for: targetRecords) {
+            Task {
+                await removeData(ofTypes: mappedTypes, for: targetRecords, from: dataStore)
                 completion?()
+            }
+        }
+    }
+
+    /// `removeData(ofTypes:for:)`, cookies included in a non-persistent
+    /// store (private windows): on macOS 27.2, WebKit leaves them there.
+    /// Nothing more to delete when WebKit already did.
+    static func removeData(
+        ofTypes types: Set<String>,
+        for records: [WKWebsiteDataRecord],
+        from dataStore: WKWebsiteDataStore
+    ) async {
+        await dataStore.removeData(ofTypes: types, for: records)
+        guard types.contains(WKWebsiteDataTypeCookies), !dataStore.isPersistent else { return }
+        let names = records.map(\.displayName)
+        let cookies = dataStore.httpCookieStore
+        for cookie in await cookies.allCookies() {
+            let domain = cookie.domain.hasPrefix(".") ? String(cookie.domain.dropFirst()) : cookie.domain
+            if names.contains(where: { isRecord(named: $0, of: domain) }) {
+                await cookies.deleteCookie(cookie)
             }
         }
     }

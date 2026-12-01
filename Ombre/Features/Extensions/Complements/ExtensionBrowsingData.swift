@@ -289,7 +289,7 @@ final class ExtensionBrowsingData {
             }
         }
         guard !records.isEmpty else { return }
-        await store.removeData(ofTypes: types, for: records)
+        await BrowserEngineProfile.removeData(ofTypes: types, for: records, from: store)
     }
 
     private func log(_ removal: Removal, caller: Caller) {

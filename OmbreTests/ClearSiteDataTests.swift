@@ -51,6 +51,24 @@ struct ClearSiteDataTests {
         #expect(left.contains("box.com"))
     }
 
+    /// A private store with no page: WebKit (macOS 27.2) left its cookies
+    /// when removing by site.
+    @Test func aPrivateStoresSiteIsClearedWithoutAPage() async throws {
+        let store = WKWebsiteDataStore.nonPersistent()
+        for domain in ["a.example", "www.a.example", "b.example"] {
+            let cookie = try #require(HTTPCookie(properties: [
+                .domain: domain, .path: "/", .name: "n", .value: "v", .expires: Date().addingTimeInterval(3600)
+            ]))
+            await store.httpCookieStore.setCookie(cookie)
+        }
+        await withCheckedContinuation { continuation in
+            BrowserEngineProfile.clearData(in: store, ofTypes: [.cookies], forHost: "www.a.example") {
+                continuation.resume()
+            }
+        }
+        #expect(await store.httpCookieStore.allCookies().map(\.domain) == ["b.example"])
+    }
+
     @Test func aTabsSiteIsClearedInItsOwnSession() async throws {
         try await TabManagerTestWindow.run { window in
             let space = window.createSpace("Private")

@@ -166,6 +166,7 @@ final class WebExtensionsManager: NSObject, ObservableObject {
         }
         controller.delegate = self
         setUpUserScripts()
+        setUpBrowsingData()
         // A click, a button or a dismissal of an extension's notification.
         notificationResponseObserver = NotificationCenter.default.addObserver(
             forName: .extensionNotificationResponse, object: nil, queue: .main

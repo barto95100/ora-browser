@@ -19,7 +19,9 @@ enum ExtensionComplementScript {
     static let applicationIdentifier = "ombre.complement"
 
     /// The APIs added, by the permission that gives them.
-    static let permissions: Set<String> = ["privacy", "offscreen", "userScripts", "idle", "notifications"]
+    static let permissions: Set<String> = [
+        "privacy", "offscreen", "userScripts", "idle", "notifications", "browsingData"
+    ]
 
     /// For pages: from the start of every extension page and frame.
     static var pageSource: String {
@@ -121,7 +123,7 @@ enum ExtensionComplementScript {
         const isWorker = \#(isWorker);
 
         """# + ExtensionMessagesFix.part(table: messages) + eventsPart + privacyPart + offscreenPart + userScriptsPart
-            + idlePart + notificationsPart + permissionsPart + endPart
+            + idlePart + notificationsPart + browsingDataPart + permissionsPart + endPart
     }
 
     private static let endPart = #"""

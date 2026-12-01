@@ -40,6 +40,8 @@ struct ExtensionDetailView: View {
 
             refusedPermissions
 
+            browsingData
+
             shortcuts
 
             complement
@@ -175,6 +177,28 @@ struct ExtensionDetailView: View {
                         .help("Forget (asked again next time)")
                     }
                 }
+            }
+        }
+    }
+
+    // MARK: - Browsing data
+
+    /// What it removes without asking ("Always Allow", `browsingData`).
+    @ViewBuilder private var browsingData: some View {
+        let allowed = ExtensionBrowsingData.Consent.allCases.filter {
+            record.browsingDataAllowed.contains($0.rawValue)
+        }
+        if !allowed.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Browsing Data").font(.headline)
+                HStack {
+                    Text("Removes without asking: \(allowed.map(\.title).formatted(.list(type: .and)))")
+                    Spacer()
+                    Button("Always Ask") { manager.forgetBrowsingDataAllowed(id: record.id) }
+                }
+                Text("The cache is removed without asking.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
     }

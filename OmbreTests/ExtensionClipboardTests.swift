@@ -18,7 +18,20 @@ struct ExtensionClipboardTests {
             let clipboard = ExtensionClipboard(pasteboard: pasteboard)
             #expect(clipboard.answer("copyToClipboard", data: "secret", from: "bitwarden") == nil)
             #expect(pasteboard.string(forType: .string) == "secret")
-            #expect(pasteboard.types?.contains(ExtensionClipboard.concealedType) == true)
+            #expect(pasteboard.types?.contains(PasswordKeychain.concealedType) == true)
+        }
+    }
+
+    /// Bitwarden's "Clear clipboard": an empty text, still its own copy.
+    @Test func clearingCopiesAnEmptyText() {
+        withPasteboard { pasteboard in
+            let clipboard = ExtensionClipboard(pasteboard: pasteboard)
+            _ = clipboard.answer("copyToClipboard", data: "secret", from: "bitwarden")
+            #expect(clipboard.answer("readFromClipboard", data: nil, from: "bitwarden") == "secret")
+            _ = clipboard.answer("copyToClipboard", data: "", from: "bitwarden")
+            #expect(pasteboard.string(forType: .string) == "")
+            #expect(pasteboard.types?.contains(PasswordKeychain.concealedType) == true)
+            #expect(clipboard.answer("readFromClipboard", data: nil, from: "bitwarden") == "")
         }
     }
 
@@ -60,10 +73,14 @@ struct ExtensionClipboardTests {
             appName: "A"
         )
         let file = ExtensionRecord(source: .file(packagePath: "/tmp/b"), name: "B", appName: nil)
+        let store = ExtensionRecord(
+            source: .chromeWebStore(storeID: "c", packagePath: "/tmp/c.zip"), name: "C", appName: nil
+        )
         #expect(ExtensionClipboard.accepts("copyToClipboard", from: safari))
         #expect(ExtensionClipboard.accepts("readFromClipboard", from: safari))
         #expect(!ExtensionClipboard.accepts("downloadFile", from: safari))
         #expect(!ExtensionClipboard.accepts("copyToClipboard", from: file))
+        #expect(!ExtensionClipboard.accepts("readFromClipboard", from: store))
         #expect(!ExtensionClipboard.accepts("copyToClipboard", from: nil))
     }
 }

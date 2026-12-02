@@ -35,7 +35,7 @@ extension WebExtensionsManager {
     /// A window told to the extensions, or taken back: never its tabs.
     func logWindow(_ window: ExtensionWindow, opened: Bool) {
         let number = window.window?.windowNumber ?? 0
-        let kind = window.isPrivateWindow ? "private window" : "window"
+        let kind = window.isPrivateWindow ? "private window" : "window" // not shown
         logger.notice("""
         \(opened ? "Announced" : "Removed", privacy: .public) \(kind, privacy: .public) \(number, privacy: .public) \
         to the extensions: \(self.windows.count, privacy: .public) known

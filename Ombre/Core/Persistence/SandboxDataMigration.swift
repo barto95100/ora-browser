@@ -42,8 +42,8 @@ enum SandboxDataMigration {
     /// `WebKit/<bundle id>` (every folder WebKit had) and
     /// `Caches/<bundle id>/WebKit`. Not `Cookies/Cookies.binarycookies`:
     /// macOS refuses to read it, and it only holds the cookies of Ombre's own
-    /// requests outside the pages (search suggestions, extension updates),
-    /// never the websites' (WebKit's).
+    /// requests outside the pages (search suggestions, extension and filter
+    /// list updates), never the websites' (WebKit's).
     static func copies(_ places: Places) -> [(from: URL, to: URL)] {
         let id = places.bundleIdentifier
         func old(_ path: String) -> URL {
@@ -84,7 +84,8 @@ enum SandboxDataMigration {
     /// Copies what the container has, then marks it done in `defaults`
     /// (the app's domain, `bundleIdentifier`). A failed copy is tried again
     /// at the next launch, up to `maximumAttempts` launches; one that macOS
-    /// refuses (no permission) never: it would be refused again.
+    /// refuses (no permission) doesn't make it try again: it would be
+    /// refused again.
     static func migrate(_ places: Places, defaults: UserDefaults) {
         let files = FileManager.default
         guard files.fileExists(atPath: places.container.path) else {
@@ -121,9 +122,9 @@ enum SandboxDataMigration {
         logger.notice("Copied Ombre's data out of its sandbox container (kept as it was)")
     }
 
-    enum CopyResult {
+    private enum CopyResult {
         case copied
-        /// No permission: logged once, never tried again.
+        /// No permission: logged, not tried again for its own sake.
         case refused
         /// Anything else (disk full, file busy…): tried again.
         case failed

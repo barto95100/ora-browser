@@ -115,7 +115,7 @@ final class WebExtensionsManager: NSObject, ObservableObject {
     private let registry = ExtensionRegistry.standard
     /// The complement's channel in the extensions' pages (`ExtensionComplements`).
     let complementHandler: ExtensionComplementHandler
-    private var windows: [ObjectIdentifier: ExtensionWindow] = [:]
+    private(set) var windows: [ObjectIdentifier: ExtensionWindow] = [:]
     private var tabs: [UUID: ExtensionTab] = [:]
     /// Tabs the extensions were told about (`didOpenTab`).
     private var openTabIDs: Set<UUID> = []
@@ -479,14 +479,6 @@ final class WebExtensionsManager: NSObject, ObservableObject {
         userScriptsChanged()
     }
 
-    private func logErrors(of context: WKWebExtensionContext?) {
-        guard let context else { return }
-        let name = context.webExtension.displayName ?? context.uniqueIdentifier
-        for error in context.errors {
-            logger.error("\(name, privacy: .public) error: \(error.localizedDescription, privacy: .public)")
-        }
-    }
-
     private func fail(id: String, _ error: Error) {
         logger.error("Extension \(id, privacy: .public) not loaded: \(error.localizedDescription, privacy: .public)")
         if let index = index(of: id) {
@@ -596,6 +588,7 @@ final class WebExtensionsManager: NSObject, ObservableObject {
         let adapter = ExtensionWindow(window: window, tabManager: tabManager, isPrivate: isPrivate, manager: self)
         windows[key] = adapter
         controller.didOpenWindow(adapter)
+        logWindow(adapter, opened: true)
         // Its tabs opened before the window was known: told again, now that
         // they have a window.
         for tab in loadedTabs(of: tabManager) {
@@ -646,5 +639,6 @@ final class WebExtensionsManager: NSObject, ObservableObject {
         guard let window, let adapter = windows.removeValue(forKey: ObjectIdentifier(window)) else { return }
         activeTabIDs[ObjectIdentifier(window)] = nil
         controller.didCloseWindow(adapter)
+        logWindow(adapter, opened: false)
     }
 }

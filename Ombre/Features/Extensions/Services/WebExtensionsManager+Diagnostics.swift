@@ -11,9 +11,24 @@ extension WebExtensionsManager {
         for error in context.errors {
             logger.error("\(name, privacy: .public) error: \(error.localizedDescription, privacy: .public)")
         }
-        if ExtensionSignatureRecovery.shouldReload(context.uniqueIdentifier, errors: context.errors) {
+        recoverFromSignatureFailure(of: context, name: name)
+    }
+
+    /// Only the context running now (not one already replaced), and later:
+    /// never unloaded from inside WebKit's notification, while it still loads
+    /// the popup's files; and a moment for an app being updated to finish.
+    private func recoverFromSignatureFailure(of context: WKWebExtensionContext, name: String) {
+        let id = context.uniqueIdentifier
+        guard installed.first(where: { $0.id == id })?.context === context,
+              ExtensionSignatureRecovery.shouldReload(id, errors: context.errors)
+        else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: ExtensionSignatureRecovery.delay)
+            guard installed.first(where: { $0.id == id })?.context === context else { return }
             logger.notice("\(name, privacy: .public) reloaded: its files failed their code signature check")
-            reload(id: context.uniqueIdentifier)
+            // Its popup, an empty bubble, goes with it: the next click opens a new one.
+            context.action(for: nil)?.closePopup()
+            reload(id: id)
         }
     }
 
@@ -36,6 +51,7 @@ extension WebExtensionsManager {
 @MainActor
 enum ExtensionSignatureRecovery {
     private static var reloaded: Set<String> = []
+    static let delay: Duration = .seconds(2)
 
     static func shouldReload(_ id: String, errors: [any Error]) -> Bool {
         guard errors.contains(where: isSignatureFailure), !reloaded.contains(id) else { return false }

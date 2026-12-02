@@ -18,6 +18,7 @@ enum OmbreBrowserScripts {
         ]
 
         scripts.append(PageTranslatorScript.userScript)
+        scripts.append(SelectMenuClickScript.userScript)
 
         if let passwordManagerScript = loadResourceScript(named: "password-manager") {
             scripts.append(

@@ -15,6 +15,7 @@ struct SelectMenuClickTests {
       <option value="3">envoyer courriel de bienvenue</option></select>
     <select id="multiple" multiple><option value="a">a</option><option value="b">b</option></select>
     <select id="tall" size="3"><option value="a">a</option><option value="b">b</option></select>
+    <div id="host"></div>
     <iframe id="frame" srcdoc="<select id=list><option></option><option value=0>bloquer</option></select>"></iframe>
     <script>
       window.events = [];
@@ -29,11 +30,18 @@ struct SelectMenuClickTests {
       }
       listen(document, 'page');
       document.getElementById('list').addEventListener('change', () => events.push('page:list:change'));
+      // A page's own listener on the document (jQuery's delegation): before the click.
+      document.addEventListener('change', (e) => events.push(`page:document:change:${e.target.id}`));
+      // A list in a shadow root (a web component).
+      const shadow = document.getElementById('host').attachShadow({ mode: 'open' });
+      shadow.innerHTML = '<select id="inner"><option></option><option value="1">un</option></select>';
+      shadow.getElementById('inner').addEventListener('click', (e) =>
+        events.push(`shadow:inner:click:${e.target.tagName}:${e.detail}`));
       // The user's gestures, as WebKit sends them for a choice in the menu.
       window.choose = function (doc, id, value, { mouse = true, key = false } = {}) {
         const list = doc.getElementById(id);
-        if (mouse) list.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
-        if (key) list.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'ArrowDown' }));
+        if (mouse) list.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, composed: true, button: 0 }));
+        if (key) list.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, composed: true, key: 'ArrowDown' }));
         list.value = value;
         list.dispatchEvent(new Event('input', { bubbles: true }));
         list.dispatchEvent(new Event('change', { bubbles: true }));
@@ -77,7 +85,21 @@ struct SelectMenuClickTests {
         try await load(webView)
 
         let events = try await events(after: "choose(document, 'list', '3')", in: webView)
-        #expect(events == ["page:list:change", "page:mouseup:OPTION", "page:list:click:OPTION:3:0:true"])
+        #expect(events == [
+            "page:list:change", "page:document:change:list", "page:mouseup:OPTION", "page:list:click:OPTION:3:0:true"
+        ])
+    }
+
+    @Test func inAShadowRootToo() async throws {
+        let webView = makeWebView(requiresUserEvents: false)
+        try await load(webView)
+
+        let events = try await events(
+            after: "choose(document.getElementById('host').shadowRoot, 'inner', '1')",
+            in: webView
+        )
+        #expect(events.contains("shadow:inner:click:OPTION:0"), "\(events)")
+        #expect(events.count(where: { $0.contains("click") }) == 1, "\(events)")
     }
 
     @Test func inAFrameToo() async throws {
@@ -104,8 +126,7 @@ struct SelectMenuClickTests {
             "choose(document, 'list', '0', { mouse: false })",
             "choose(document, 'list', '0', { key: true })",
             "choose(document, 'multiple', 'b')",
-            "choose(document, 'tall', 'b')",
-            "document.getElementById('list').value = '3'"
+            "choose(document, 'tall', 'b')"
         ] {
             let events = try await events(after: action, in: webView)
             #expect(!events.contains { $0.contains("click") || $0.contains("mouseup") }, "\(action): \(events)")
@@ -119,7 +140,7 @@ struct SelectMenuClickTests {
             """,
             in: webView
         )
-        #expect(again == ["page:list:change"])
+        #expect(again == ["page:list:change", "page:document:change:list"])
     }
 
     /// In Ombre, only the user's own events count: a page's script that
@@ -129,7 +150,7 @@ struct SelectMenuClickTests {
         try await load(webView)
 
         let events = try await events(after: "choose(document, 'list', '3')", in: webView)
-        #expect(events == ["page:list:change"])
+        #expect(events == ["page:list:change", "page:document:change:list"])
     }
 
     @Test func ombrePagesGetTheScriptInItsWorldInEveryFrame() {

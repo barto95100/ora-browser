@@ -40,7 +40,10 @@ enum SandboxDataMigration {
 
     /// What goes where. Outside the sandbox, WebKit keeps an app's data in
     /// `WebKit/<bundle id>` (every folder WebKit had) and
-    /// `Caches/<bundle id>/WebKit`.
+    /// `Caches/<bundle id>/WebKit`. Not `Cookies/Cookies.binarycookies`:
+    /// macOS refuses to read it, and it only holds the cookies of Ombre's own
+    /// requests outside the pages (search suggestions, extension updates),
+    /// never the websites' (WebKit's).
     static func copies(_ places: Places) -> [(from: URL, to: URL)] {
         let id = places.bundleIdentifier
         func old(_ path: String) -> URL {
@@ -57,8 +60,7 @@ enum SandboxDataMigration {
             (old("WebKit/\($0)"), new("WebKit/\(id)/\($0)"))
         } + [
             (old("Caches/WebKit"), new("Caches/\(id)/WebKit")),
-            (old("HTTPStorages/\(id)"), new("HTTPStorages/\(id)")),
-            (old("Cookies/Cookies.binarycookies"), new("Cookies/\(id).binarycookies"))
+            (old("HTTPStorages/\(id)"), new("HTTPStorages/\(id)"))
         ]
     }
 
@@ -81,7 +83,8 @@ enum SandboxDataMigration {
 
     /// Copies what the container has, then marks it done in `defaults`
     /// (the app's domain, `bundleIdentifier`). A failed copy is tried again
-    /// at the next launch, up to `maximumAttempts` launches.
+    /// at the next launch, up to `maximumAttempts` launches; one that macOS
+    /// refuses (no permission) never: it would be refused again.
     static func migrate(_ places: Places, defaults: UserDefaults) {
         let files = FileManager.default
         guard files.fileExists(atPath: places.container.path) else {
@@ -97,11 +100,14 @@ enum SandboxDataMigration {
         var failed = false
         for (source, target) in copies(places) where files.fileExists(atPath: source.path) {
             guard !copied.contains(target.path) else { continue }
-            if copy(source, to: target) {
+            switch copy(source, to: target) {
+            case .copied:
                 copied.insert(target.path)
                 defaults.set(copied.sorted(), forKey: copiedKey)
                 if target == places.newFolder { rewriteExtensionPaths(places) }
-            } else {
+            case .refused:
+                break
+            case .failed:
                 failed = true
             }
         }
@@ -115,9 +121,17 @@ enum SandboxDataMigration {
         logger.notice("Copied Ombre's data out of its sandbox container (kept as it was)")
     }
 
+    enum CopyResult {
+        case copied
+        /// No permission: logged once, never tried again.
+        case refused
+        /// Anything else (disk full, file busy…): tried again.
+        case failed
+    }
+
     /// Through a `.migrating` copy: an interrupted one never looks complete.
     /// A copy on the same disk is a clone (APFS): instant, no space taken.
-    private static func copy(_ from: URL, to destination: URL) -> Bool {
+    private static func copy(_ from: URL, to destination: URL) -> CopyResult {
         let files = FileManager.default
         let partial = destination.deletingLastPathComponent()
             .appending(path: destination.lastPathComponent + ".migrating")
@@ -128,11 +142,33 @@ enum SandboxDataMigration {
             if files.fileExists(atPath: partial.path) { try files.removeItem(at: partial) }
             try files.copyItem(at: from, to: partial)
             try files.moveItem(at: partial, to: destination)
-            return true
+            return .copied
+        } catch where isPermanent(error) {
+            try? files.removeItem(at: partial)
+            logger.error("""
+            Left \(from.lastPathComponent, privacy: .public) in the sandbox container, \
+            not allowed to copy it: \(error, privacy: .public)
+            """)
+            return .refused
         } catch {
             logger.error("Couldn't copy \(from.lastPathComponent, privacy: .public): \(error, privacy: .public)")
-            return false
+            return .failed
         }
+    }
+
+    /// No permission (macOS protects the file, or its rights refuse Ombre):
+    /// the same at every launch.
+    static func isPermanent(_ error: Error) -> Bool {
+        let error = error as NSError
+        if error.domain == NSCocoaErrorDomain,
+           [NSFileReadNoPermissionError, NSFileWriteNoPermissionError].contains(error.code)
+        {
+            return true
+        }
+        if error.domain == NSPOSIXErrorDomain, [Int(EACCES), Int(EPERM)].contains(error.code) {
+            return true
+        }
+        return (error.userInfo[NSUnderlyingErrorKey] as? Error).map(isPermanent) ?? false
     }
 
     /// `<name>.old`, `<name>.old 2`…: kept, never removed.

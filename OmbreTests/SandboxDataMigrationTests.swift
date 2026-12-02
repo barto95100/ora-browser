@@ -33,6 +33,7 @@ struct SandboxDataMigrationTests {
         try write("db", at: "Application Support/Ombre/OmbreData.sqlite", in: container)
         try write("site", at: "WebKit/WebsiteDataStore/A/cookies", in: container)
         try write("ext", at: "WebKit/WebExtensions/B/storage", in: container)
+        // Ombre's own requests' cookies (macOS refuses to read them): left.
         try write("cookie", at: "Cookies/Cookies.binarycookies", in: container)
         try write("http", at: "HTTPStorages/\(id)/httpstorages.sqlite", in: container)
         // Installed extensions: their packages by their path in the container.
@@ -64,7 +65,7 @@ struct SandboxDataMigrationTests {
         #expect(read("Application Support/Ombre Dev/OmbreData.sqlite") == "db")
         #expect(read("WebKit/\(id)/WebsiteDataStore/A/cookies") == "site")
         #expect(read("WebKit/\(id)/WebExtensions/B/storage") == "ext")
-        #expect(read("Cookies/\(id).binarycookies") == "cookie")
+        #expect(read("Cookies/\(id).binarycookies") == nil)
         #expect(read("HTTPStorages/\(id)/httpstorages.sqlite") == "http")
         #expect(read("WebKit/\(id)/WebsiteDataStore.old/C/cookies") == "stale")
         #expect(read("WebKit/\(id)/WebsiteDataStore/C/cookies") == nil)
@@ -101,6 +102,46 @@ struct SandboxDataMigrationTests {
         #expect(read("Caches/Ombre Dev/Favicons/a.png") == "icon")
         #expect(!FileManager.default
             .fileExists(atPath: places.library.appending(path: "Application Support/Ombre Dev.old").path))
+    }
+
+    /// A file Ombre isn't allowed to read is logged once and left: the
+    /// migration is done, not tried again at every launch.
+    @Test func aRefusedCopyIsNotTriedAgain() throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        try write("db", at: "Application Support/Ombre/OmbreData.sqlite", in: places.container)
+        try write("icon", at: "Caches/Ombre/Favicons/a.png", in: places.container)
+        let unreadable = places.container.appending(path: "Caches/Ombre/Favicons/a.png")
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: unreadable.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: unreadable.path) }
+        let defaults = try #require(UserDefaults(suiteName: id))
+        defer { UserDefaults.standard.removePersistentDomain(forName: id) }
+
+        SandboxDataMigration.migrate(places, defaults: defaults)
+
+        #expect(defaults.bool(forKey: SandboxDataMigration.doneKey))
+        #expect(defaults.integer(forKey: SandboxDataMigration.attemptsKey) == 1)
+        #expect(read("Application Support/Ombre Dev/OmbreData.sqlite") == "db")
+        #expect(!FileManager.default.fileExists(atPath: places.library.appending(path: "Caches/Ombre Dev").path))
+        #expect(!FileManager.default
+            .fileExists(atPath: places.library.appending(path: "Caches/Ombre Dev.migrating").path))
+    }
+
+    @Test func onlyAPermissionErrorIsPermanent() {
+        func cocoa(_ code: Int, underlying: Error? = nil) -> NSError {
+            NSError(
+                domain: NSCocoaErrorDomain,
+                code: code,
+                userInfo: underlying.map { [NSUnderlyingErrorKey: $0] } ?? [:]
+            )
+        }
+        #expect(SandboxDataMigration.isPermanent(cocoa(NSFileWriteNoPermissionError)))
+        #expect(SandboxDataMigration.isPermanent(cocoa(NSFileReadNoPermissionError)))
+        #expect(SandboxDataMigration.isPermanent(
+            cocoa(NSFileReadUnknownError, underlying: NSError(domain: NSPOSIXErrorDomain, code: Int(EPERM)))
+        ))
+        #expect(!SandboxDataMigration.isPermanent(cocoa(NSFileWriteOutOfSpaceError)))
+        #expect(!SandboxDataMigration.isPermanent(NSError(domain: NSPOSIXErrorDomain, code: Int(EBUSY))))
+        #expect(!SandboxDataMigration.isPermanent(cocoa(NSFileWriteFileExistsError)))
     }
 
     @Test func withoutAContainerNothingIsCopied() throws {

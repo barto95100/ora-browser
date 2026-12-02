@@ -36,9 +36,11 @@ extension WebExtensionsManager {
     func logWindow(_ window: ExtensionWindow, opened: Bool) {
         let number = window.window?.windowNumber ?? 0
         let kind = window.isPrivateWindow ? "private window" : "window" // not shown
+        let change = opened ? "Announced" : "Removed" // not shown
+        let direction = opened ? "to" : "from" // not shown
         logger.notice("""
-        \(opened ? "Announced" : "Removed", privacy: .public) \(kind, privacy: .public) \(number, privacy: .public) \
-        to the extensions: \(self.windows.count, privacy: .public) known
+        \(change, privacy: .public) \(kind, privacy: .public) \(number, privacy: .public) \
+        \(direction, privacy: .public) the extensions: \(self.windows.count, privacy: .public) known
         """)
     }
 }

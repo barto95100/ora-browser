@@ -186,7 +186,9 @@ extension WebExtensionsManager: WKWebExtensionControllerDelegate {
     // is asked. A connection is closed rather than refused (`NativeAppPort`).
     // Exceptions: Bitwarden's "showPopover" (shows its popup), and its "sleep", which its app answers after 10 s to
     // keep the background alive; refused at once, it was asked again at once,
-    // endlessly. Answered the same way, like its app does.
+    // endlessly. Answered the same way, like its app does. And the clipboard
+    // of a Safari extension from an app (`ExtensionClipboard`): in Safari,
+    // Bitwarden copies through its app.
 
     func webExtensionController(
         _ controller: WKWebExtensionController,
@@ -214,6 +216,15 @@ extension WebExtensionsManager: WKWebExtensionControllerDelegate {
         if command == "showPopover" {
             showPopup(of: extensionContext)
             replyHandler(nil, nil)
+            return
+        }
+        if ExtensionClipboard.accepts(command, from: record(for: extensionContext)) {
+            // Every time, never the text.
+            let name = name(of: extensionContext)
+            logger.notice("\(name, privacy: .public) native message accepted: \(command, privacy: .public)")
+            let data = (message as? [String: Any])?["data"]
+            let id = extensionContext.uniqueIdentifier
+            replyHandler(ExtensionClipboard.general.answer(command, data: data, from: id), nil)
             return
         }
         if command == "sleep" {

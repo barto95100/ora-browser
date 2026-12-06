@@ -102,6 +102,28 @@ struct AddressBarDragTests {
         #expect(editor.selectedRange() == NSRange(location: 8, length: 11))
     }
 
+    @Test func aDragEndedBeforeTheFieldIsTypedInIsForgotten() throws {
+        let window = makeWindow()
+        let field = makeField(in: window)
+        field.select(.init(start: .zero, end: NSPoint(x: 200, y: 30)))
+        field.forgetDragSelection()
+        #expect(window.makeFirstResponder(field))
+        let editor = try #require(field.currentEditor() as? NSTextView)
+        #expect(editor.selectedRange() == NSRange(location: 0, length: field.stringValue.count))
+    }
+
+    /// Only the address bar's field: the launcher's keeps dragging its
+    /// selected text away.
+    @Test func onlyTheAddressBarSelectsFromSelectedText() throws {
+        let window = makeWindow()
+        let field = makeField(in: window)
+        #expect(window.makeFirstResponder(field))
+        let editor = try #require(field.currentEditor() as? LauncherFieldEditor)
+        #expect(!editor.selectsFromSelectedText)
+        (field.cell as? LauncherTextFieldCell)?.selectsFromSelectedText = true
+        #expect(editor.selectsFromSelectedText)
+    }
+
     @Test func onlyAPlainSinglePressStartsANewSelection() {
         #expect(LauncherFieldEditor.startsNewSelection(clickCount: 1, modifiers: []))
         #expect(LauncherFieldEditor.startsNewSelection(clickCount: 1, modifiers: [.capsLock]))

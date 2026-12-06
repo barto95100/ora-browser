@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 /// Keeps a window from being moved while the pointer is over the address
 /// field, so that a drag there selects its text, like in Safari.
@@ -31,5 +32,25 @@ final class WindowMoveLock {
         }
         wasMovable = nil
         window = nil
+    }
+}
+
+/// The area where the window is kept from moving: locked while the pointer
+/// is over it, freed when it leaves, when the view goes and when the window
+/// is no longer key (the pointer may then leave unseen: another app,
+/// Mission Control).
+struct WindowMoveLockArea: ViewModifier {
+    let lock: WindowMoveLock
+    let window: NSWindow?
+
+    func body(content: Content) -> some View {
+        content
+            .onHover { isOver in
+                if isOver { lock.lock(window) } else { lock.unlock() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { note in
+                if let window, note.object as? NSWindow === window { lock.unlock() }
+            }
+            .onDisappear { lock.unlock() }
     }
 }

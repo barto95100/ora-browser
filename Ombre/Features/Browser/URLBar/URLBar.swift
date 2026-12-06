@@ -227,8 +227,10 @@ struct URLBar: View {
                 )
                 .ombreShortcutHelp("Reload This Page", for: KeyboardShortcuts.Navigation.reload)
 
-                // URL field area - morphs between display and launcher input
-                Group {
+                // URL field area - morphs between display and launcher input.
+                // One view (not a Group, whose modifiers go to each mode):
+                // a drag begun on the shown address goes on once editing.
+                ZStack {
                     if isEditing {
                         inlineLauncherInput(tab: tab)
                             .transition(.blurReplace)
@@ -242,9 +244,7 @@ struct URLBar: View {
                 }
                 // In the title bar, a drag would move the window: here it
                 // selects the address's text.
-                .onHover { isOver in
-                    if isOver { moveLock.lock(window) } else { moveLock.unlock() }
-                }
+                .modifier(WindowMoveLockArea(lock: moveLock, window: window))
                 .simultaneousGesture(addressDrag)
                 .overlay(alignment: .top) {
                     if isEditing {
@@ -295,7 +295,7 @@ struct URLBar: View {
             .onChange(of: tabManager.activeTab?.id) { _, _ in
                 if isEditing { dismissEditing() }
             }
-            .onDisappear { moveLock.unlock() }
+
             .onChange(of: appState.showLauncher) { _, newValue in
                 // Dismiss URL bar editing if the center launcher is opened
                 if newValue, isEditing { dismissEditing() }
@@ -403,7 +403,8 @@ struct URLBar: View {
             }
             .font(.system(size: 14))
             .foregroundColor(buttonForegroundColor)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // The field's whole height: a drag from there selects too.
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
                 addressTextFrame = frame
             }
@@ -526,7 +527,8 @@ struct URLBar: View {
                 placeholder: String(localized: "Search the web or enter URL..."),
                 placeholderColor: foreground(tab).secondary,
                 onKeyEquivalent: launcherViewModel.handleKeyEquivalent,
-                dragSelection: dragSelection
+                dragSelection: dragSelection,
+                selectsFromSelectedText: true
             )
             .textFieldStyle(PlainTextFieldStyle())
             .focused($isLauncherFocused)
@@ -654,11 +656,13 @@ private extension URLBar {
     var addressDrag: some Gesture {
         DragGesture(minimumDistance: 3, coordinateSpace: .global)
             .onChanged { value in
-                if dragSelection == nil {
-                    guard !isEditing, addressTextFrame.contains(value.startLocation) else { return }
-                }
                 guard let start = windowPoint(value.startLocation), let end = windowPoint(value.location)
                 else { return }
+                // A new drag (one cancelled may have left its own): only from
+                // the address not typed in yet.
+                if dragSelection?.start != start {
+                    guard !isEditing, addressTextFrame.contains(value.startLocation) else { return }
+                }
                 dragSelection = .init(start: start, end: end)
                 startEditing()
             }

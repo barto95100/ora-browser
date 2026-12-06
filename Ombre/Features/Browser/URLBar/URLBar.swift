@@ -295,7 +295,6 @@ struct URLBar: View {
             .onChange(of: tabManager.activeTab?.id) { _, _ in
                 if isEditing { dismissEditing() }
             }
-
             .onChange(of: appState.showLauncher) { _, newValue in
                 // Dismiss URL bar editing if the center launcher is opened
                 if newValue, isEditing { dismissEditing() }

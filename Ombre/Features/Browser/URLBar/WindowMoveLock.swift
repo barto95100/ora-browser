@@ -38,19 +38,28 @@ final class WindowMoveLock {
 /// The area where the window is kept from moving: locked while the pointer
 /// is over it, freed when it leaves, when the view goes and when the window
 /// is no longer key (the pointer may then leave unseen: another app,
-/// Mission Control).
+/// Mission Control). Locked again when the window is key again with the
+/// pointer still over it (no new hover comes then).
 struct WindowMoveLockArea: ViewModifier {
     let lock: WindowMoveLock
     let window: NSWindow?
+    @State private var isOver = false
 
     func body(content: Content) -> some View {
         content
             .onHover { isOver in
+                self.isOver = isOver
                 if isOver { lock.lock(window) } else { lock.unlock() }
             }
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { note in
                 if let window, note.object as? NSWindow === window { lock.unlock() }
             }
-            .onDisappear { lock.unlock() }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { note in
+                if let window, note.object as? NSWindow === window, isOver { lock.lock(window) }
+            }
+            .onDisappear {
+                isOver = false
+                lock.unlock()
+            }
     }
 }

@@ -17,10 +17,47 @@ struct LauncherTextField: NSViewRepresentable {
     /// A key with ⌘ (or another modifier) while typing: true if handled
     /// (⌘↩ asks the space's AI, see `KeyboardShortcuts.Address.askAI`).
     var onKeyEquivalent: ((NSEvent) -> Bool)?
+    /// The text to select, from a drag that began on the address before it
+    /// could be typed in (see `URLBar`).
+    var dragSelection: DragSelection?
+    /// A press on the selected text then a drag selects from there (the
+    /// address bar) instead of dragging the selection away.
+    var selectsFromSelectedText = false
+
+    /// Two points in the window's coordinates: where a drag began, where it
+    /// is now.
+    struct DragSelection: Equatable {
+        var start: NSPoint
+        var end: NSPoint
+    }
 
     class CustomTextField: NSTextField {
         var cursorColor: NSColor?
         var keyEquivalentHandler: ((NSEvent) -> Bool)?
+        /// Kept until the field is typed in, then applied.
+        private var pendingDragSelection: DragSelection?
+
+        override class var cellClass: AnyClass? {
+            get { LauncherTextFieldCell.self }
+            set {}
+        }
+
+        /// Selects the text between the drag's two points.
+        func select(_ drag: DragSelection) {
+            guard let editor = currentEditor() as? NSTextView else {
+                pendingDragSelection = drag
+                return
+            }
+            pendingDragSelection = nil
+            let start = editor.characterIndexForInsertion(at: editor.convert(drag.start, from: nil))
+            let end = editor.characterIndexForInsertion(at: editor.convert(drag.end, from: nil))
+            editor.setSelectedRange(NSRange(location: min(start, end), length: abs(end - start)))
+        }
+
+        /// The drag ended before the field could be typed in.
+        func forgetDragSelection() {
+            pendingDragSelection = nil
+        }
 
         /// Only while typing in it, before the menus see the key.
         override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -43,6 +80,9 @@ struct LauncherTextField: NSViewRepresentable {
             )
             textView.textContainer?.lineBreakMode = .byClipping
             textView.textContainer?.maximumNumberOfLines = 1
+            if let drag = pendingDragSelection {
+                select(drag)
+            }
         }
 
         /// The field is shown to be typed in (launcher, address being
@@ -122,6 +162,13 @@ struct LauncherTextField: NSViewRepresentable {
         if let textColor {
             nsView.textColor = NSColor(textColor)
         }
+        if let drag = dragSelection, drag != context.coordinator.lastDragSelection {
+            context.coordinator.lastDragSelection = drag
+            nsView.select(drag)
+        } else if dragSelection == nil {
+            nsView.forgetDragSelection()
+        }
+        (nsView.cell as? LauncherTextFieldCell)?.selectsFromSelectedText = selectsFromSelectedText
         if let textView = nsView.currentEditor() as? NSTextView {
             textView.insertionPointColor = nsView.cursorColor
             textView.isHorizontallyResizable = true
@@ -140,6 +187,7 @@ struct LauncherTextField: NSViewRepresentable {
     class Coordinator: NSObject, NSTextFieldDelegate {
         var parent: LauncherTextField
         var isProgrammaticUpdate = false
+        var lastDragSelection: DragSelection?
 
         init(_ parent: LauncherTextField) {
             self.parent = parent
@@ -175,5 +223,50 @@ struct LauncherTextField: NSViewRepresentable {
 
             return false
         }
+    }
+}
+
+/// Gives the field its own field editor (`LauncherFieldEditor`).
+final class LauncherTextFieldCell: NSTextFieldCell {
+    var selectsFromSelectedText = false {
+        didSet { editor.selectsFromSelectedText = selectsFromSelectedText }
+    }
+
+    private lazy var editor: LauncherFieldEditor = {
+        let editor = LauncherFieldEditor()
+        editor.isFieldEditor = true
+        return editor
+    }()
+
+    override func fieldEditor(for controlView: NSView) -> NSTextView? {
+        editor
+    }
+}
+
+/// With `selectsFromSelectedText`, a press on the selected text then a drag
+/// selects from there, like elsewhere in the field, instead of dragging the
+/// selection away: the address is shown all selected, and choosing a part
+/// of it is what the press is for.
+final class LauncherFieldEditor: NSTextView {
+    var selectsFromSelectedText = false
+
+    override func mouseDown(with event: NSEvent) {
+        if selectsFromSelectedText, Self.startsNewSelection(
+               clickCount: event.clickCount,
+               modifiers: event.modifierFlags
+           ),
+           selectedRange().length > 0
+        {
+            let index = characterIndexForInsertion(at: convert(event.locationInWindow, from: nil))
+            setSelectedRange(NSRange(location: index, length: 0))
+        }
+        super.mouseDown(with: event)
+    }
+
+    /// A single press with no modifier (⇧ extends the selection, ⌘ and
+    /// the others keep their own use); double and triple clicks select a
+    /// word or the whole address as usual.
+    nonisolated static func startsNewSelection(clickCount: Int, modifiers: NSEvent.ModifierFlags) -> Bool {
+        clickCount == 1 && modifiers.isDisjoint(with: [.shift, .command, .option, .control])
     }
 }

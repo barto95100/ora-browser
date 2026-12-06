@@ -32,6 +32,11 @@ struct URLBar: View {
     @State private var suggestionsFrame: CGRect = .zero
     @Environment(\.window) private var window
     @State private var suppressInitialSearch = false
+    /// The window stays put while the pointer is over the address.
+    @State private var moveLock = WindowMoveLock()
+    /// A drag on the address before it can be typed in: the text it covers.
+    @State private var dragSelection: LauncherTextField.DragSelection?
+    @State private var addressTextFrame: CGRect = .zero
 
     let onSidebarToggle: () -> Void
 
@@ -146,6 +151,7 @@ struct URLBar: View {
 
     private func cleanupInlineLauncher() {
         mouseMonitor.stop()
+        dragSelection = nil
         launcherViewModel.onChooseEngine = nil
         if let monitor = mouseDownMonitor {
             NSEvent.removeMonitor(monitor)
@@ -221,8 +227,10 @@ struct URLBar: View {
                 )
                 .ombreShortcutHelp("Reload This Page", for: KeyboardShortcuts.Navigation.reload)
 
-                // URL field area - morphs between display and launcher input
-                Group {
+                // URL field area - morphs between display and launcher input.
+                // One view (not a Group, whose modifiers go to each mode):
+                // a drag begun on the shown address goes on once editing.
+                ZStack {
                     if isEditing {
                         inlineLauncherInput(tab: tab)
                             .transition(.blurReplace)
@@ -234,6 +242,10 @@ struct URLBar: View {
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
                     editingFieldFrame = frame
                 }
+                // In the title bar, a drag would move the window: here it
+                // selects the address's text.
+                .modifier(WindowMoveLockArea(lock: moveLock, window: window))
+                .simultaneousGesture(addressDrag)
                 .overlay(alignment: .top) {
                     if isEditing {
                         suggestionsOverlay()
@@ -336,22 +348,6 @@ struct URLBar: View {
         }
     }
 
-    static func securitySymbol(_ security: PageSecurity) -> String {
-        switch security {
-        case .secure: "lock.fill"
-        case .notSecure: "exclamationmark.triangle.fill"
-        case .local: "globe"
-        }
-    }
-
-    static func securityHelp(_ security: PageSecurity) -> String {
-        switch security {
-        case .secure: String(localized: "Secure connection")
-        case .notSecure: String(localized: "This connection is not secure.")
-        case .local: ""
-        }
-    }
-
     /// Reader mode and translation, when the page offers them.
     @ViewBuilder
     private func pageButtons(_ tab: Tab) -> some View {
@@ -406,7 +402,11 @@ struct URLBar: View {
             }
             .font(.system(size: 14))
             .foregroundColor(buttonForegroundColor)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // The field's whole height: a drag from there selects too.
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                addressTextFrame = frame
+            }
             // The address alone, as a button that edits it (VoiceOver); the
             // bar's other buttons stay reachable.
             .accessibilityElement(children: .ignore)
@@ -525,7 +525,9 @@ struct URLBar: View {
                 textColor: foreground(tab).primary,
                 placeholder: String(localized: "Search the web or enter URL..."),
                 placeholderColor: foreground(tab).secondary,
-                onKeyEquivalent: launcherViewModel.handleKeyEquivalent
+                onKeyEquivalent: launcherViewModel.handleKeyEquivalent,
+                dragSelection: dragSelection,
+                selectsFromSelectedText: true
             )
             .textFieldStyle(PlainTextFieldStyle())
             .focused($isLauncherFocused)
@@ -642,5 +644,59 @@ private extension URLBar {
             .first { $0.searchURL == engine.searchURL }
         keywordMatch = engine.toLauncherMatch(originalAlias: typed, customEngine: custom)
         launcherInput = ""
+    }
+}
+
+// MARK: - Selecting the address by dragging
+
+private extension URLBar {
+    /// A drag on the shown address: it can be typed in at once, and the
+    /// text dragged over is selected (not all of it first), as in Safari.
+    var addressDrag: some Gesture {
+        DragGesture(minimumDistance: 3, coordinateSpace: .global)
+            .onChanged { value in
+                guard let start = windowPoint(value.startLocation), let end = windowPoint(value.location)
+                else { return }
+                // A new drag (one cancelled may have left its own): only from
+                // the address not typed in yet.
+                if dragSelection?.start != start {
+                    guard !isEditing, addressTextFrame.contains(value.startLocation) else { return }
+                }
+                dragSelection = .init(start: start, end: end)
+                startEditing()
+            }
+            .onEnded { _ in
+                dragSelection = nil
+            }
+    }
+
+    /// From SwiftUI's global space (top-left based) to the window's.
+    func windowPoint(_ point: CGPoint) -> NSPoint? {
+        guard let contentView = window?.contentView else { return nil }
+        var local = point
+        if !contentView.isFlipped {
+            local.y = contentView.bounds.height - local.y
+        }
+        return contentView.convert(local, to: nil)
+    }
+}
+
+// MARK: - Page security
+
+extension URLBar {
+    static func securitySymbol(_ security: PageSecurity) -> String {
+        switch security {
+        case .secure: "lock.fill"
+        case .notSecure: "exclamationmark.triangle.fill"
+        case .local: "globe"
+        }
+    }
+
+    static func securityHelp(_ security: PageSecurity) -> String {
+        switch security {
+        case .secure: String(localized: "Secure connection")
+        case .notSecure: String(localized: "This connection is not secure.")
+        case .local: ""
+        }
     }
 }

@@ -1,56 +1,44 @@
 import AppKit
 import SwiftUI
 
-/// Which pages the pager draws: the selected one, and the one it leaves while
-/// the move to it runs. The others are empty frames: a space not shown costs
-/// nothing.
+/// Which pages the pager draws: the one in place, those it leaves while
+/// the move runs, and the one about to come (drawn beside it first, so that
+/// it slides in: an AppKit view made during the move would be put at its end
+/// place at once, over the other page). The others are empty frames: a space
+/// not shown costs nothing.
 struct SpacePagerLayout: Equatable {
     let count: Int
     let index: Int
-    let leaving: Int?
+    let leaving: Set<Int>
+    let arriving: Int?
 
-    init(count: Int, selection: Int, leaving: Int?) {
+    init(count: Int, selection: Int, leaving: Set<Int>, arriving: Int? = nil) {
         self.count = count
         let index = count == 0 ? 0 : min(max(selection, 0), count - 1)
         self.index = index
-        self.leaving = leaving.flatMap { (0 ..< count).contains($0) && $0 != index ? $0 : nil }
+        let valid = { (page: Int?) in page.flatMap { (0 ..< count).contains($0) && $0 != index ? $0 : nil } }
+        self.leaving = Set(leaving.compactMap(valid))
+        self.arriving = valid(arriving)
     }
 
     func draws(_ page: Int) -> Bool {
-        page == index || page == leaving
+        page == index || leaving.contains(page) || page == arriving
     }
 
-    /// Pages are stacked, each one over those on its right, as the downloads
-    /// over the first space: the pages before the selected one are slid out
-    /// to the left, those after it sit under it, pushed back.
-    /// Without the downloads' shadow: a page has no background of its own,
-    /// each tab row would cast one.
-    func placement(of page: Int) -> StackSlide.Placement {
-        var placement = page < index ? StackSlide.over(shown: 0)
-            : page > index ? StackSlide.under(covered: 1) : StackSlide.over(shown: 1)
-        placement.shadow = 0
-        return placement
-    }
-
-    /// How much of the page, from the left, the selected page covers (in
-    /// widths): hidden there, as the pages are see-through. Moves with the
-    /// page on top, in the same animation.
-    func covered(_ page: Int) -> CGFloat {
-        page > index ? 1 : 0
-    }
-
-    /// Drawn above the pages on its right.
-    func zIndex(of page: Int) -> Double {
-        -Double(page)
+    /// A carousel: pages side by side, the selected one in place; the
+    /// others a whole width to the left or right, so two pages never
+    /// overlap while they move.
+    func offset(of page: Int) -> CGFloat {
+        CGFloat(page - index)
     }
 }
 
-/// The sidebar's move from one page to the next (the downloads and the
-/// first space, one space and the next): the page on the left slides over
-/// the other, which steps back, smaller and dimmed.
+/// The move between the downloads and the first space: the downloads slide
+/// over the space, which steps back, smaller and dimmed. Its curve is also
+/// the spaces' carousel's.
 enum StackSlide {
-    /// The move's curve, the same for the downloads and the spaces (a click
-    /// or a swipe).
+    /// The move's curve, the same for the downloads and the spaces' carousel
+    /// (a click or a swipe).
     static let animation: Animation = .spring(response: 0.45, dampingFraction: 0.88)
 
     struct Placement: Equatable {
@@ -87,8 +75,8 @@ extension View {
     }
 }
 
-/// The spaces' pages in the sidebar, stacked (`StackSlide`), the selected
-/// one in front: animated when the selection changes inside an animation (a swipe, a
+/// The spaces' pages in the sidebar, side by side, moved to the selected
+/// one like a carousel: animated when the selection changes inside an animation (a swipe, a
 /// click on a space), at once otherwise. Plain SwiftUI: AppKit's page
 /// controller crashed when the sidebar changed during its own swipe tracking
 /// or its bounce. Swipes are read by the sidebar (`HorizontalSwipeMonitor`).
@@ -98,12 +86,10 @@ struct SpacePager<Page, Content: View>: View {
     let id: KeyPath<Page, String>
     @ViewBuilder let content: (Page) -> Content
 
-    /// The page left by the last move, drawn until the move has surely
-    /// ended: known in the very update that selects the next page (the one
-    /// that carries the animation), not after it.
+    /// The pages in place, about to come and left (`SpacePagerMemory`).
     @State private var memory = SpacePagerMemory()
-    /// Redraws once the page left is let go.
-    @State private var released = 0
+    /// Redraws after a step of the move.
+    @State private var step = 0
     @State private var leavingEnd: Task<Void, Never>?
 
     /// Longer than the move (`StackSlide.animation`, settled within a
@@ -128,10 +114,16 @@ struct SpacePager<Page, Content: View>: View {
     }
 
     var body: some View {
-        // `released` read here: a release redraws.
-        let leaving = memory.note(selectedID, releases: released)
-        let leavingIndex = leaving.flatMap { leaving in pages.firstIndex { $0[keyPath: id] == leaving } }
-        let layout = SpacePagerLayout(count: pages.count, selection: selection, leaving: leavingIndex)
+        let ids = pages.map { $0[keyPath: id] }
+        // `step` read here: each step of the move redraws.
+        let state = memory.note(selectedID, step: step, exists: ids.contains)
+        let place = { (page: String?) in page.flatMap { ids.firstIndex(of: $0) } }
+        let layout = SpacePagerLayout(
+            count: pages.count,
+            selection: place(state.shown) ?? selection,
+            leaving: Set(state.leaving.compactMap(place)),
+            arriving: place(state.arriving)
+        )
         GeometryReader { geometry in
             let width = geometry.size.width
             ZStack(alignment: .leading) {
@@ -147,18 +139,12 @@ struct SpacePager<Page, Content: View>: View {
                             Color.clear
                         }
                     }
-                    // Moves with its placement, without fading in or out.
+                    // Slides with the others, without fading in or out.
                     .transition(.identity)
                     .frame(width: width, height: geometry.size.height)
-                    .stackSlide(layout.placement(of: position), width: width)
-                    // In the pager's frame (an offset or a scale doesn't
-                    // move it): cut where the page on top is.
-                    .mask(alignment: .trailing) {
-                        Rectangle().frame(width: width * (1 - layout.covered(position)))
-                    }
-                    .zIndex(layout.zIndex(of: position))
+                    .offset(x: width * layout.offset(of: position))
                     // Only the page shown takes clicks and drops: the page
-                    // left is drawn for a moment, on top or under it.
+                    // left is drawn beside it for a moment.
                     .allowsHitTesting(position == layout.index)
                 }
             }
@@ -167,53 +153,92 @@ struct SpacePager<Page, Content: View>: View {
         .clipped()
         .contentShape(Rectangle())
         .background(SpacePagerFrame())
+        // The animation of the update that selected the page, if any.
+        .transaction { memory.animation = $0.animation }
         .onChange(of: selectedID) {
-            leavingEnd?.cancel()
-            leavingEnd = Task { @MainActor in
-                try? await Task.sleep(for: Self.leavingDuration)
-                guard !Task.isCancelled else { return }
-                memory.release()
-                released += 1
-            }
+            // Used once: a later change without animation stays instant.
+            let animation = memory.animation
+            memory.animation = nil
+            move(animation: animation)
         }
         .onDisappear {
             leavingEnd?.cancel()
             memory.reset()
         }
     }
+
+    /// The page selected is drawn beside the one in place: once it is (the
+    /// next turn), both slide, as the selection's change was animated. The
+    /// page left is let go when the move has surely ended.
+    private func move(animation: Animation?) {
+        leavingEnd?.cancel()
+        let advance = {
+            withTransaction(Transaction(animation: animation)) {
+                memory.advance()
+                step += 1
+            }
+        }
+        if animation == nil { advance() } else { DispatchQueue.main.async(execute: advance) }
+        leavingEnd = Task { @MainActor in
+            try? await Task.sleep(for: Self.leavingDuration)
+            guard !Task.isCancelled else { return }
+            memory.release()
+            step += 1
+        }
+    }
 }
 
-/// The page shown and the page left, kept outside SwiftUI's state: noted
-/// while the body is computed, so the page left is drawn from the update
-/// that selects the next one. Not observed: changing it redraws nothing.
+/// The page in place, the one about to come and the pages left, kept outside
+/// SwiftUI's state: noted while the body is computed, so a page selected is
+/// drawn from the update that selects it. Not observed: changing it redraws
+/// nothing.
 @MainActor
 final class SpacePagerMemory {
-    private(set) var shown: String?
-    private(set) var leaving: String?
-    private(set) var releases = 0
+    struct State: Equatable {
+        var shown: String?
+        var arriving: String?
+        /// Several after quick moves (two swipes): each stays drawn until
+        /// the last move has ended.
+        var leaving: [String] = []
+    }
 
-    /// The page selected now: the one before, if it changed, is the page
-    /// left. `releases`: how many releases the pager has made, read by its
-    /// body so that each one redraws it.
-    func note(_ selected: String?, releases: Int = 0) -> String? {
-        self.releases = releases
-        if let shown, shown != selected {
-            leaving = shown
+    private(set) var state = State()
+    /// The pager's last update's animation.
+    var animation: Animation?
+    /// The pager's steps, read by its body so that each one redraws it.
+    private(set) var step = 0
+
+    /// The page selected now: in place if nothing is (or what was is gone),
+    /// otherwise about to come until `advance`.
+    func note(_ selected: String?, step: Int = 0, exists: (String) -> Bool = { _ in true }) -> State {
+        self.step = step
+        if let shown = state.shown, exists(shown) {
+            state.arriving = selected == shown ? nil : selected
+        } else {
+            state.shown = selected
+            state.arriving = nil
         }
-        if leaving == selected { leaving = nil }
-        shown = selected
-        return leaving
+        let drawn = [state.shown, state.arriving]
+        state.leaving.removeAll(where: drawn.contains)
+        return state
+    }
+
+    /// The page about to come goes in place; the one there is left.
+    func advance() {
+        guard let arriving = state.arriving else { return }
+        if let shown = state.shown, !state.leaving.contains(shown) { state.leaving.append(shown) }
+        state.shown = arriving
+        state.arriving = nil
     }
 
     /// The move has ended: the page left is no longer drawn.
     func release() {
-        leaving = nil
+        state.leaving = []
     }
 
     /// Off screen: back to nothing shown.
     func reset() {
-        shown = nil
-        leaving = nil
+        state = State()
     }
 }
 

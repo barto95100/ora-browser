@@ -40,6 +40,26 @@ struct SpacePagerLayoutTests {
         #expect((0 ..< 4).filter(layout.draws) == [0, 3])
     }
 
+    /// The page left is known in the update that selects the next one (the
+    /// one that carries the animation), not after: it slides instead of
+    /// vanishing at once.
+    @MainActor
+    @Test func knowsThePageLeftAtOnce() {
+        let memory = SpacePagerMemory()
+        #expect(memory.note("a") == nil)
+        #expect(memory.note("a") == nil)
+        #expect(memory.note("b") == "a")
+        // Computed again before the move ends: still drawn.
+        #expect(memory.note("b") == "a")
+        memory.release()
+        #expect(memory.note("b") == nil)
+        // Back before the end: the page left is the one shown just before.
+        #expect(memory.note("c") == "b")
+        #expect(memory.note("b") == "c")
+        memory.reset()
+        #expect(memory.note("a") == nil)
+    }
+
     /// A space deleted, or none left: never a page out of range.
     @Test func keepsEverythingInRange() {
         #expect(SpacePagerLayout(count: 3, selection: 7, leaving: 5).index == 2)
@@ -121,6 +141,64 @@ extension TabManagerTests {
                 #expect(!first.tabs.contains { $0.id == closing.id })
                 #expect(window.sidebarFrame != nil)
             }
+        }
+    }
+}
+
+extension TabManagerTests {
+    /// In a real browser window, a change of space inside an animation (a
+    /// click, a swipe) moves the pages: their lists go through the places in
+    /// between, both ways, instead of jumping (the page left vanished at once).
+    @MainActor
+    @Suite(.serialized)
+    struct SpaceChangeAnimates {
+        @Test func theListsSlideBothWays() async throws {
+            try await TabManagerTestWindow.run { managers in
+                let first = try managers.activeSpace
+                _ = try await managers.openLoaded("one")
+                let second = managers.createSpace("Second")
+                managers.addUnloadedTab("/other", order: 0, in: second)
+                let window = try await BrowserTestWindow.open(managers)
+                defer { window.close() }
+                managers.tabManager.activateContainer(first)
+                await window.settle()
+                try await Task.sleep(for: SpacePager<String, EmptyView>.leavingDuration)
+                await window.settle()
+
+                #expect(try await places(moving: second, in: window, managers).count >= 3)
+                try await Task.sleep(for: SpacePager<String, EmptyView>.leavingDuration)
+                #expect(try await places(moving: first, in: window, managers).count >= 3)
+            }
+        }
+
+        /// The places of the sidebar's lists (window x) seen during the move
+        /// to `space`.
+        private func places(
+            moving space: TabContainer,
+            in window: BrowserTestWindow,
+            _ managers: TabManagerTestWindow
+        ) async throws -> Set<Int> {
+            withAnimation(StackSlide.animation) {
+                managers.tabManager.activateContainer(space)
+            }
+            var seen: Set<Int> = []
+            for _ in 0 ..< 30 {
+                try await Task.sleep(for: .milliseconds(30))
+                try seen.formUnion(listPlaces(in: #require(window.window.contentView)))
+            }
+            return seen
+        }
+
+        private func listPlaces(in view: NSView) -> [Int] {
+            var places: [Int] = []
+            if view is NSScrollView {
+                let frame = view.convert(view.bounds, to: nil)
+                if frame.minX < 400 { places.append(Int(frame.minX.rounded())) }
+            }
+            for subview in view.subviews {
+                places += listPlaces(in: subview)
+            }
+            return places
         }
     }
 }

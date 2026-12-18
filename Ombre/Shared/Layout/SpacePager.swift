@@ -98,9 +98,12 @@ struct SpacePager<Page, Content: View>: View {
     let id: KeyPath<Page, String>
     @ViewBuilder let content: (Page) -> Content
 
-    /// The page left by the last move (its identifier), drawn until the move
-    /// has surely ended.
-    @State private var leaving: String?
+    /// The page left by the last move, drawn until the move has surely
+    /// ended: known in the very update that selects the next page (the one
+    /// that carries the animation), not after it.
+    @State private var memory = SpacePagerMemory()
+    /// Redraws once the page left is let go.
+    @State private var released = 0
     @State private var leavingEnd: Task<Void, Never>?
 
     /// Longer than the move (`StackSlide.animation`, settled within a
@@ -114,11 +117,20 @@ struct SpacePager<Page, Content: View>: View {
         let position: Int
     }
 
+    /// The selected page's identifier: a move is a change of it (a space
+    /// deleted can leave the index as it was).
+    private var selectedID: String? {
+        pages.indices.contains(selection) ? pages[selection][keyPath: id] : nil
+    }
+
     private var entries: [Entry] {
         pages.indices.map { Entry(id: pages[$0][keyPath: id], position: $0) }
     }
 
     var body: some View {
+        // Read so that a release redraws.
+        _ = released
+        let leaving = memory.note(selectedID)
         let leavingIndex = leaving.flatMap { leaving in pages.firstIndex { $0[keyPath: id] == leaving } }
         let layout = SpacePagerLayout(count: pages.count, selection: selection, leaving: leavingIndex)
         GeometryReader { geometry in
@@ -156,19 +168,50 @@ struct SpacePager<Page, Content: View>: View {
         .clipped()
         .contentShape(Rectangle())
         .background(SpacePagerFrame())
-        .onChange(of: selection) { previous, _ in
-            leaving = pages.indices.contains(previous) ? pages[previous][keyPath: id] : nil
+        .onChange(of: selectedID) {
             leavingEnd?.cancel()
             leavingEnd = Task { @MainActor in
                 try? await Task.sleep(for: Self.leavingDuration)
                 guard !Task.isCancelled else { return }
-                leaving = nil
+                memory.release()
+                released += 1
             }
         }
         .onDisappear {
             leavingEnd?.cancel()
-            leaving = nil
+            memory.reset()
         }
+    }
+}
+
+/// The page shown and the page left, kept outside SwiftUI's state: noted
+/// while the body is computed, so the page left is drawn from the update
+/// that selects the next one. Not observed: changing it redraws nothing.
+@MainActor
+final class SpacePagerMemory {
+    private(set) var shown: String?
+    private(set) var leaving: String?
+
+    /// The page selected now: the one before, if it changed, is the page
+    /// left.
+    func note(_ selected: String?) -> String? {
+        if let shown, shown != selected {
+            leaving = shown
+        }
+        if leaving == selected { leaving = nil }
+        shown = selected
+        return leaving
+    }
+
+    /// The move has ended: the page left is no longer drawn.
+    func release() {
+        leaving = nil
+    }
+
+    /// Off screen: back to nothing shown.
+    func reset() {
+        shown = nil
+        leaving = nil
     }
 }
 

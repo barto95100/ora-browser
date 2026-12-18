@@ -5,9 +5,13 @@ import CoreGraphics
 /// input for the extension's detection interval) or the screen is locked,
 /// as in Chrome (the interval from 15 s, 60 s by default).
 ///
-/// Watched only while an extension listens to `onStateChanged`: once when
-/// the user may become idle, the screen locks or the Mac wakes; every few
-/// seconds only while the user is idle (to see them come back).
+/// Watched only while an extension listens to `onStateChanged`, from the
+/// Mac's notifications only, never a timer: the screen locks or unlocks, the
+/// display or the Mac sleeps (idle) or wakes, Ombre becomes active; and,
+/// while the user is idle, their first mouse or key event. So the event comes
+/// with the display's sleep rather than at the end of the interval (a display
+/// that never sleeps: never told idle), and while the display sleeps the user
+/// is idle whatever the interval; otherwise `queryState` reads the last input.
 @MainActor
 final class ExtensionIdle {
     /// Where the user's state comes from (the tests give their own).
@@ -35,9 +39,6 @@ final class ExtensionIdle {
     static let minimumInterval = 15
     /// Chrome's longest: 4 hours.
     static let maximumInterval = 4 * 60 * 60
-    /// How often a user who is idle is looked at again, if no mouse or
-    /// key event of Ombre's says it sooner (another app's keys don't).
-    static let idleCheck: Duration = .seconds(10)
 
     var source: Source
     /// The state changed for an extension that listens.
@@ -46,7 +47,8 @@ final class ExtensionIdle {
     private var intervals: [String: Int] = [:]
     /// The extensions that listen, and the state they were told last.
     private var watching: [String: String] = [:]
-    private var check: Task<Void, Never>?
+    /// The display or the Mac sleeps: the user is idle.
+    private var asleep = false
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     /// While the user is idle: their first mouse or key event.
     private var inputMonitors: [Any] = []
@@ -95,41 +97,28 @@ final class ExtensionIdle {
     /// "locked", "idle" or "active", as in Chrome.
     func state(interval: Int) -> String {
         if source.isLocked() { return "locked" }
-        return source.secondsSinceInput() >= TimeInterval(interval) ? "idle" : "active"
+        return asleep || source.secondsSinceInput() >= TimeInterval(interval) ? "idle" : "active"
     }
 
-    /// Tells what changed, then waits until something may change.
+    /// Tells what changed, nothing else: the next notification or input
+    /// event looks again.
     func evaluate() {
-        check?.cancel()
-        check = nil
         stopInputMonitors()
         guard !watching.isEmpty else { return }
-        let locked = source.isLocked()
-        let since = source.secondsSinceInput()
-        var wait: Duration?
         for (id, told) in watching {
-            let interval = interval(of: id)
-            let now = locked ? "locked" : (since >= TimeInterval(interval) ? "idle" : "active")
+            let now = state(interval: interval(of: id))
             if now != told {
                 watching[id] = now
                 stateChanged(id, now)
             }
-            // Locked: the unlock says it. Idle: looked at again soon.
-            // Active: when it may become idle.
-            let next: Duration? = switch now {
-            case "active": .milliseconds(Int((TimeInterval(interval) - since) * 1000) + 500)
-            case "idle": Self.idleCheck
-            default: nil
-            }
-            if let next { wait = wait.map { min($0, next) } ?? next }
         }
         if watching.values.contains("idle") { startInputMonitors() }
-        guard let wait else { return }
-        check = Task { [weak self] in
-            try? await Task.sleep(for: wait, tolerance: .seconds(1))
-            guard !Task.isCancelled else { return }
-            self?.evaluate()
-        }
+    }
+
+    /// The display or the Mac went to sleep (`true`) or woke.
+    func sleepChanged(asleep: Bool) {
+        self.asleep = asleep
+        evaluate()
     }
 
     /// The extension stopped: no longer watched for it.
@@ -137,9 +126,9 @@ final class ExtensionIdle {
         watching[extensionID] = nil
         intervals[extensionID] = nil
         if watching.isEmpty {
-            check?.cancel()
-            check = nil
             stopInputMonitors()
+            // Its wake would not be heard.
+            asleep = false
             for (center, observer) in observers {
                 center.removeObserver(observer)
             }
@@ -158,7 +147,8 @@ final class ExtensionIdle {
         let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDown, .rightMouseDown, .scrollWheel, .keyDown]
         let back = { [weak self] in
             guard let self, !inputMonitors.isEmpty else { return }
-            stopInputMonitors()
+            // Someone is there: the display is on.
+            asleep = false
             evaluate()
         }
         if let global = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { _ in
@@ -186,18 +176,26 @@ final class ExtensionIdle {
         let changed: @Sendable (Notification) -> Void = { [weak self] _ in
             MainActor.assumeIsolated { self?.evaluate() }
         }
+        let slept: @Sendable (Notification) -> Void = { [weak self] _ in
+            MainActor.assumeIsolated { self?.sleepChanged(asleep: true) }
+        }
+        let woke: @Sendable (Notification) -> Void = { [weak self] _ in
+            MainActor.assumeIsolated { self?.sleepChanged(asleep: false) }
+        }
         let distributed = DistributedNotificationCenter.default()
         let workspace = NSWorkspace.shared.notificationCenter
-        observers = [
-            (distributed, distributed.addObserver(
-                forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main, using: changed
-            )),
-            (distributed, distributed.addObserver(
-                forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main, using: changed
-            )),
-            (workspace, workspace.addObserver(
-                forName: NSWorkspace.didWakeNotification, object: nil, queue: .main, using: changed
-            ))
-        ]
+        let locks: [Notification.Name] = [.init("com.apple.screenIsLocked"), .init("com.apple.screenIsUnlocked")]
+        let sleeps = [NSWorkspace.screensDidSleepNotification, NSWorkspace.willSleepNotification]
+        let wakes = [NSWorkspace.screensDidWakeNotification, NSWorkspace.didWakeNotification]
+        typealias Handler = @Sendable (Notification) -> Void
+        func add(_ center: NotificationCenter, _ names: [Notification.Name], _ handler: @escaping Handler) {
+            for name in names {
+                observers.append((center, center.addObserver(forName: name, object: nil, queue: .main, using: handler)))
+            }
+        }
+        add(distributed, locks, changed)
+        add(workspace, sleeps, slept)
+        add(workspace, wakes, woke)
+        add(NotificationCenter.default, [NSApplication.didBecomeActiveNotification], changed)
     }
 }

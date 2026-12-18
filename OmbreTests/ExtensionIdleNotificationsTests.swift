@@ -86,6 +86,37 @@ struct ExtensionIdleNotificationsTests {
         #expect(told.count == 5)
     }
 
+    /// No timer: becoming idle is told with the display's sleep, never by
+    /// looking again later.
+    @Test func idleIsToldOnlyOnANotification() async throws {
+        let user = User()
+        let idle = ExtensionIdle(source: user.source, usesSystemEvents: false)
+        var told: [String] = []
+        idle.stateChanged = { id, state in told.append("\(id) \(state)") }
+        _ = try idle.handle("setDetectionInterval", ["intervalInSeconds": 15], extensionID: "a")
+        // A timer would look again within a second.
+        user.since = 14.9
+        _ = try idle.handle("watch", [:], extensionID: "a")
+        user.since = 30
+        try await Task.sleep(for: .seconds(3))
+        #expect(told.isEmpty)
+        // Asked, it is exact.
+        #expect(try idle.handle("queryState", ["detectionIntervalInSeconds": 15], extensionID: "a") as? String
+            == "idle")
+        idle.sleepChanged(asleep: true)
+        #expect(told == ["a idle"])
+        // The display wakes, nobody there yet: still idle, not told again.
+        idle.sleepChanged(asleep: false)
+        #expect(told == ["a idle"])
+        user.since = 0
+        idle.sleepChanged(asleep: false)
+        #expect(told == ["a idle", "a active"])
+        // The display sleeps while the user just acted (a hot corner): idle.
+        idle.sleepChanged(asleep: true)
+        #expect(told.last == "a idle")
+        idle.forget(extensionID: "a")
+    }
+
     // MARK: - Events
 
     @Test func eventsReachTheContextsThatListen() async throws {

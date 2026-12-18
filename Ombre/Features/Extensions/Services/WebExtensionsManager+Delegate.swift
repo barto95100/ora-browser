@@ -183,10 +183,10 @@ extension WebExtensionsManager: WKWebExtensionControllerDelegate {
 
     // Only Safari can reach the app part of a Safari extension: refused, and
     // logged once per command and per launch (never the content) to see what
-    // is asked. A connection is closed rather than refused (`NativeAppPort`).
-    // Exceptions: Bitwarden's "showPopover" (shows its popup), and its "sleep", which its app answers after 10 s to
-    // keep the background alive; refused at once, it was asked again at once,
-    // endlessly. Answered the same way, like its app does. And the clipboard
+    // is asked. A connection is kept open, silent, rather than refused
+    // (`NativeAppPort`). Exceptions: Bitwarden's "showPopover" (shows its
+    // popup), and its "sleep", answered after 10 s like its app
+    // (`NativeAppPort.answerSleep`). And the clipboard
     // of a Safari extension from an app (`ExtensionClipboard`): in Safari,
     // Bitwarden copies through its app.
 
@@ -228,9 +228,7 @@ extension WebExtensionsManager: WKWebExtensionControllerDelegate {
             return
         }
         if command == "sleep" {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 10) {
-                replyHandler(message, nil)
-            }
+            NativeAppPort.answerSleep(message, replyHandler: replyHandler)
             return
         }
         if loggedNativeCommands.insert("\(extensionContext.uniqueIdentifier):\(command)").inserted {
@@ -255,9 +253,9 @@ extension WebExtensionsManager: WKWebExtensionControllerDelegate {
             return
         }
         if loggedNativeCommands.insert("\(extensionContext.uniqueIdentifier):connect").inserted {
-            logger.notice("\(self.name(of: extensionContext), privacy: .public) native connection closed")
+            logger.notice("\(self.name(of: extensionContext), privacy: .public) native connection kept open")
         }
-        NativeAppPort.decline(port, completionHandler: completionHandler)
+        NativeAppPort.accept(port, completionHandler: completionHandler)
     }
 
     private func name(of context: WKWebExtensionContext) -> String {

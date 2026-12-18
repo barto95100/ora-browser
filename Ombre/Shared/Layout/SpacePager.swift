@@ -172,13 +172,13 @@ struct SpacePager<Page, Content: View>: View {
     /// page left is let go when the move has surely ended.
     private func move(animation: Animation?) {
         leavingEnd?.cancel()
-        let advance = {
+        let advance: @MainActor () -> Void = {
             withTransaction(Transaction(animation: animation)) {
                 memory.advance()
                 step += 1
             }
         }
-        if animation == nil { advance() } else { DispatchQueue.main.async(execute: advance) }
+        if animation == nil { advance() } else { DispatchQueue.main.async { advance() } }
         leavingEnd = Task { @MainActor in
             try? await Task.sleep(for: Self.leavingDuration)
             guard !Task.isCancelled else { return }

@@ -64,7 +64,7 @@ struct DownloadsURLBarButton: View {
         .popover(isPresented: $isShowingPopover, arrowEdge: .bottom) {
             DownloadsPopover {
                 isShowingPopover = false
-                withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) {
+                withAnimation(StackSlide.animation) {
                     downloadManager.isShowingDownloadsHistory = true
                 }
             }

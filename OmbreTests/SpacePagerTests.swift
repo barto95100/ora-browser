@@ -97,7 +97,7 @@ extension TabManagerTests {
                 defer { window.close() }
                 await window.settle()
 
-                withAnimation(.easeOut(duration: 0.3)) {
+                withAnimation(StackSlide.animation) {
                     managers.tabManager.activateContainer(second)
                 }
                 await window.settle()
@@ -107,13 +107,13 @@ extension TabManagerTests {
 
                 let third = managers.createSpace("Third")
                 await window.settle()
-                withAnimation(.easeOut(duration: 0.3)) {
+                withAnimation(StackSlide.animation) {
                     managers.tabManager.activateContainer(first)
                 }
                 await window.settle()
                 managers.modelContext.delete(third)
                 try managers.modelContext.save()
-                try await Task.sleep(for: .milliseconds(700))
+                try await Task.sleep(for: SpacePager<String, EmptyView>.leavingDuration + .milliseconds(100))
                 await window.settle()
 
                 #expect(managers.tabManager.activeContainer?.id == first.id)

@@ -66,8 +66,8 @@ struct SidebarView: View {
                     .stackSlide(StackSlide.under(covered: progress), width: width)
                     .allowsHitTesting(progress < 0.5)
 
-                // Downloads history - slides in from leading edge, as a
-                // space over the next one (`SpacePager`)
+                // Downloads history - slides in from leading edge, over
+                // the first space
                 DownloadsHistoryView()
                     .frame(width: width)
                     .stackSlide(StackSlide.over(shown: progress), width: width)

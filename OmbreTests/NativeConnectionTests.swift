@@ -4,29 +4,37 @@ import Testing
 import WebKit
 
 /// An extension asking for its Safari app (`runtime.connectNative`) gets a
-/// port that closes at once, without an error: Bitwarden asks again every
-/// 10 s, and each refusal was a runtime error in the console.
+/// port that stays open, silent: Bitwarden logs an error at any close (a
+/// script error for WebKit) and connects again 10 s later, endlessly.
 @MainActor
 struct NativeConnectionTests {
-    /// Bitwarden writes to the port at once (the Safari app is always there).
+    /// Bitwarden writes to the port at once (the Safari app is always there),
+    /// and connects again whenever it closes.
     @available(macOS 15.4, *)
     @Test(arguments: [false, true])
-    func aDeclinedConnectionClosesWithoutAnError(writes: Bool) async throws {
+    func aConnectionStaysOpenWithoutErrors(writes: Bool) async throws {
         let source = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: source) }
         let manifest = """
-        {"manifest_version": 3, "name": "Native test", "version": "1.0", "permissions": ["nativeMessaging"],
+        {"manifest_version": 3, "name": "Native test", "description": "N", "version": "1.0",
+         "permissions": ["nativeMessaging"],
          "background": {"service_worker": "background.js"}}
         """
         try Data(manifest.utf8).write(to: source.appendingPathComponent("manifest.json"))
         let script = """
-        const port = chrome.runtime.connectNative("com.example.app");
-        port.onDisconnect.addListener((closed) => {
-            const error = chrome.runtime.lastError?.message ?? closed.error?.message ?? "none";
-            chrome.runtime.sendNativeMessage("com.example.app", { command: "result", error });
-        });
-        \(writes ? "port.postMessage({ command: \"hello\" });" : "")
+        const report = text => chrome.runtime.sendNativeMessage("com.example.app", { command: "result", text });
+        function connect() {
+                // Kept, as Bitwarden does (`this.port`).
+            const port = globalThis.port = chrome.runtime.connectNative("com.example.app");
+            port.onMessage.addListener(message => report("got " + message.command));
+            port.onDisconnect.addListener(() => {
+                console.error("NativeMessaging port disconnected");
+                setTimeout(connect, 200);
+            });
+            \(writes ? "port.postMessage({ command: \"hello\" });" : "")
+        }
+        connect();
         """
         try Data(script.utf8).write(to: source.appendingPathComponent("background.js"))
 
@@ -42,11 +50,17 @@ struct NativeConnectionTests {
         try controller.load(context)
         defer { try? controller.unload(context) }
 
-        for _ in 0 ..< 200 where delegate.result == nil {
+        let deadline = ContinuousClock.now + .seconds(10)
+        while delegate.connections == 0 || (writes && delegate.results.isEmpty), ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(50))
         }
-        #expect(delegate.connections == 1)
-        #expect(delegate.result == "none")
+        // The old close came after 1 s: twice that, and its new connection.
+        try await Task.sleep(for: .seconds(2))
+        #expect(delegate.connections == 1, "\(delegate.results)")
+        #expect(context.errors.isEmpty, "\(context.errors.map(\.localizedDescription))")
+        // What it writes is answered with Bitwarden's app's "not there".
+        #expect(delegate.results == (writes ? ["got disconnected"] : []), "\(delegate.results)")
+        #expect(delegate.ports.allSatisfy { port in NativeAppPort.open.contains { $0 === port } })
     }
 }
 
@@ -54,7 +68,8 @@ struct NativeConnectionTests {
 @MainActor
 private final class Recorder: NSObject, WKWebExtensionControllerDelegate {
     var connections = 0
-    var result: String?
+    var results: [String] = []
+    var ports: [WKWebExtension.MessagePort] = []
 
     func webExtensionController(
         _ controller: WKWebExtensionController,
@@ -63,7 +78,8 @@ private final class Recorder: NSObject, WKWebExtensionControllerDelegate {
         completionHandler: @escaping ((any Error)?) -> Void
     ) {
         connections += 1
-        NativeAppPort.decline(port, completionHandler: completionHandler)
+        ports.append(port)
+        NativeAppPort.accept(port, completionHandler: completionHandler)
     }
 
     func webExtensionController(
@@ -73,7 +89,7 @@ private final class Recorder: NSObject, WKWebExtensionControllerDelegate {
         for extensionContext: WKWebExtensionContext,
         replyHandler: @escaping (Any?, (any Error)?) -> Void
     ) {
-        result = (message as? [String: Any])?["error"] as? String
+        if let text = (message as? [String: Any])?["text"] as? String { results.append(text) }
         replyHandler(nil, nil)
     }
 }

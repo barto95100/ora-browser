@@ -60,19 +60,18 @@ struct SidebarView: View {
             let progress = transitionProgress(for: width)
 
             ZStack(alignment: .leading) {
-                // Spaces content - pushes back and blurs out when downloads is shown
+                // Spaces content - pushes back and dims when downloads is shown
                 spacesContent
                     .frame(width: width)
-                    .offset(x: width * 0.12 * progress)
-                    .scaleEffect(CGFloat(1.0) - 0.06 * progress, anchor: .center)
-                    .opacity(CGFloat(1.0) - 0.5 * progress)
+                    .stackSlide(StackSlide.under(covered: progress), width: width)
                     .allowsHitTesting(progress < 0.5)
 
-                // Downloads history - slides in from leading edge
+                // Downloads history - slides in from leading edge, as a
+                // space over the next one (`SpacePager`)
                 DownloadsHistoryView()
                     .frame(width: width)
-                    .offset(x: -width + width * progress)
-                    .shadow(color: .black.opacity(0.08 * Double(progress)), radius: 8, x: 4, y: 0)
+                    .stackSlide(StackSlide.over(shown: progress), width: width)
+                    .stackSlideShadow(StackSlide.over(shown: progress))
                     .allowsHitTesting(progress >= 0.5)
             }
             .clipped()

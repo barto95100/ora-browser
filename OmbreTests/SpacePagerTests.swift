@@ -13,7 +13,25 @@ struct SpacePagerLayoutTests {
     @Test func drawsOnlyTheSelectedPage() {
         let layout = SpacePagerLayout(count: 3, selection: 1, leaving: nil)
         #expect((0 ..< 3).filter(layout.draws) == [1])
-        #expect(layout.offset(width: 200) == -200)
+    }
+
+    /// As the downloads over the first space: the page on the left slides
+    /// over, the one under it steps back.
+    @Test func stacksThePagesAsTheDownloads() {
+        let layout = SpacePagerLayout(count: 3, selection: 1, leaving: nil)
+        #expect(layout.placement(of: 1).opacity == 1 && layout.placement(of: 1).shadow == 0)
+        #expect(layout.placement(of: 1).offset == 0 && layout.placement(of: 1).scale == 1)
+        #expect((0 ..< 3).allSatisfy { layout.placement(of: $0).shadow == 0 })
+        // See-through pages: the one under is hidden where the one on top is.
+        #expect((0 ..< 3).map(layout.covered) == [0, 0, 1])
+        #expect(layout.placement(of: 0).offset == -1)
+        #expect(layout.placement(of: 2).scale == StackSlide.under(covered: 1).scale)
+        #expect(layout.zIndex(of: 0) > layout.zIndex(of: 1) && layout.zIndex(of: 1) > layout.zIndex(of: 2))
+        // The downloads' own move, half way.
+        #expect(StackSlide.over(shown: 0.5).offset == -0.5)
+        let half = StackSlide.under(covered: 0.5)
+        #expect(abs(half.offset - 0.06) < 1e-9 && abs(half.scale - 0.97) < 1e-9 && abs(half.opacity - 0.75) < 1e-9)
+        #expect(StackSlide.over(shown: 1) == .init(offset: 0, scale: 1, opacity: 1, shadow: 0.08))
     }
 
     /// The page left stays drawn while the move runs.

@@ -128,9 +128,8 @@ struct SpacePager<Page, Content: View>: View {
     }
 
     var body: some View {
-        // Read so that a release redraws.
-        _ = released
-        let leaving = memory.note(selectedID)
+        // `released` read here: a release redraws.
+        let leaving = memory.note(selectedID, releases: released)
         let leavingIndex = leaving.flatMap { leaving in pages.firstIndex { $0[keyPath: id] == leaving } }
         let layout = SpacePagerLayout(count: pages.count, selection: selection, leaving: leavingIndex)
         GeometryReader { geometry in
@@ -191,10 +190,13 @@ struct SpacePager<Page, Content: View>: View {
 final class SpacePagerMemory {
     private(set) var shown: String?
     private(set) var leaving: String?
+    private(set) var releases = 0
 
     /// The page selected now: the one before, if it changed, is the page
-    /// left.
-    func note(_ selected: String?) -> String? {
+    /// left. `releases`: how many releases the pager has made, read by its
+    /// body so that each one redraws it.
+    func note(_ selected: String?, releases: Int = 0) -> String? {
+        self.releases = releases
         if let shown, shown != selected {
             leaving = shown
         }

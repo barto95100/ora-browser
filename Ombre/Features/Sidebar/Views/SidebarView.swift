@@ -127,7 +127,7 @@ struct SidebarView: View {
         guard !privacyMode.isPrivate else { return false }
         if isShowingDownloads {
             if direction == .fingersLeft {
-                withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) {
+                withAnimation(StackSlide.animation) {
                     downloadManager.isShowingDownloadsHistory = false
                 }
             }
@@ -136,7 +136,7 @@ struct SidebarView: View {
         let index = swipeArea.selectedIndex
         switch direction {
         case .fingersRight where index == 0:
-            withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) {
+            withAnimation(StackSlide.animation) {
                 downloadManager.isShowingDownloadsHistory = true
             }
             return true
@@ -155,7 +155,7 @@ struct SidebarView: View {
 
     private func showSpace(at index: Int) {
         guard swipeArea.containers.indices.contains(index) else { return }
-        withAnimation(.easeOut(duration: 0.3)) {
+        withAnimation(StackSlide.animation) {
             tabManager.activateContainer(swipeArea.containers[index])
         }
     }
@@ -197,7 +197,7 @@ struct SidebarView: View {
                 )
                 switch outcome {
                 case .showDownloads, .hideDownloads:
-                    withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) {
+                    withAnimation(StackSlide.animation) {
                         downloadManager.isShowingDownloadsHistory = outcome == .showDownloads
                         dragOffset = 0
                     }
@@ -293,7 +293,8 @@ struct SidebarView: View {
     }
 
     private func onContainerSelected(container: TabContainer) {
-        withAnimation(.easeOut(duration: 0.1)) {
+        // The same move as a swipe (it was 0.1 s: too short to be seen).
+        withAnimation(StackSlide.animation) {
             tabManager.activateContainer(container)
         }
     }

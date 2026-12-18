@@ -61,7 +61,7 @@ struct SidebarToolsMenu: View {
             ? String(localized: "Downloads (\(Int((totalProgress * 100).rounded())) %)")
             : String(localized: "Downloads")
         menu.addItem(ClosureMenuItem(downloadsTitle, symbol: "arrow.down.circle") {
-            withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) {
+            withAnimation(StackSlide.animation) {
                 downloadManager.isShowingDownloadsHistory.toggle()
             }
         })

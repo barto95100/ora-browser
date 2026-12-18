@@ -19,7 +19,7 @@ struct DownloadsWidget: View {
 
     var body: some View {
         Button {
-            withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) {
+            withAnimation(StackSlide.animation) {
                 downloadManager.isShowingDownloadsHistory.toggle()
             }
         } label: {

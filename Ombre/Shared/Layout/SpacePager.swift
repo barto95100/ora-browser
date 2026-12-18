@@ -49,6 +49,10 @@ struct SpacePagerLayout: Equatable {
 /// first space, one space and the next): the page on the left slides over
 /// the other, which steps back, smaller and dimmed.
 enum StackSlide {
+    /// The move's curve, the same for the downloads and the spaces (a click
+    /// or a swipe).
+    static let animation: Animation = .spring(response: 0.45, dampingFraction: 0.88)
+
     struct Placement: Equatable {
         /// In widths of the page.
         var offset: CGFloat
@@ -99,9 +103,10 @@ struct SpacePager<Page, Content: View>: View {
     @State private var leaving: String?
     @State private var leavingEnd: Task<Void, Never>?
 
-    /// Longer than the sidebar's animations of a change of space (0.3 s).
+    /// Longer than the move (`StackSlide.animation`, settled within a
+    /// second).
     static var leavingDuration: Duration {
-        .milliseconds(600)
+        .milliseconds(1200)
     }
 
     private struct Entry: Identifiable {
